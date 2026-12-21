@@ -3,6 +3,11 @@ namespace ZYQDManager.DataDtos;
 public sealed class CustomsAndPackingQueryDto
 {
     public string FilterColumn { get; set; } = "客户编码";
+
+    /// <summary>
+    /// 多条件筛选（条件之间 AND）。有值时优先使用；为空时回退到 FilterColumn/Keyword/DateStart/DateEnd 的单条件口径。
+    /// </summary>
+    public List<ListFilterCondition>? Filters { get; set; }
     public string? Keyword { get; set; }
     public DateTime? DateStart { get; set; }
     public DateTime? DateEnd { get; set; }
@@ -15,6 +20,8 @@ public sealed class CustomsAndPackingQueryDto
 public sealed class CustomsAndPackingLineDto
 {
     public int TempId { get; set; }
+    /// <summary>对应基础资料 CotractBase.Id，用于跳转详情页；0 表示未匹配到。</summary>
+    public int BaseId { get; set; }
     public string? materialNo { get; set; }
     public string? materialName { get; set; }
     public string? materialType { get; set; }
@@ -26,6 +33,8 @@ public sealed class CustomsAndPackingLineDto
     public string? UNIT { get; set; }
     public double price { get; set; }
     public double qty { get; set; }
+    /// <summary>来源为报关PI的行：数量锁定，须回报关PI改数量再重新生成。</summary>
+    public bool QtyLocked { get; set; }
     public string? currency_unit { get; set; }
     public string? Packing_method { get; set; }
     public string? Packing_method_unit { get; set; }

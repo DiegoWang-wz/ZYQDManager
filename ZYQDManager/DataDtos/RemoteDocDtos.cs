@@ -67,6 +67,7 @@ public static class RemoteDocKeys
     public const string Certification = "certification";
     public const string SpecialFunction = "specialFunction";
     public const string OtherRequirement = "otherRequirement";
+    public const string CustomizableFunctions = "customizableFunctions";
     public const string Warranty = "warranty";
 
     public const string Esd = "esd";
@@ -495,6 +496,75 @@ public class RemoteFlowRecord
 
     /// <summary>完成情况的中文文案。</summary>
     public string StateText => Done ? "已完成" : "未完成";
+}
+
+/// <summary>
+/// 遥控器规格书 / 承认书提交审批前的必填校验。
+/// 范围：一、二节参数逐项必填，第四节两张图必传，第六节包装每行「尺寸 / 材质 / 数量」必填；
+/// 三（选配配件）、五（产品附件）、七（操作说明）以及 ⑦ 自定义功能不强制。
+/// 返回的标签按页面顺序排列，直接拼进提示里。
+/// </summary>
+public static class RemoteDocRequired
+{
+    public static List<string> Missing(RemoteDocExtra extra)
+    {
+        var fields = extra.Fields ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var missing = new List<string>();
+
+        string Get(string key) => fields.TryGetValue(key, out var v) ? (v ?? "").Trim() : "";
+        bool HasAny(params string[] keys) => keys.Any(k => Get(k).Length > 0);
+        void Need(string label, params string[] keys)
+        {
+            if (!HasAny(keys)) missing.Add(label);
+        }
+
+        // ===== 一、产品功性能要求及参数规格表 =====
+        Need("型号", RemoteDocKeys.ModelNo);
+        Need("遥控器尺寸", RemoteDocKeys.RemoteSize);
+        Need("支架尺寸", RemoteDocKeys.BracketSize);
+        Need("遥控器重量", RemoteDocKeys.RemoteWeight);
+        Need("遥控器颜色", RemoteDocKeys.RemoteColor);
+        Need("电池型号", RemoteDocKeys.BatteryType, RemoteDocKeys.BatteryTypeOther);
+        Need("充电口要求", RemoteDocKeys.RechargePort, RemoteDocKeys.RechargePortOther);
+        Need("电池续航时间", RemoteDocKeys.BatteryEndurance);
+        Need("发射功率", RemoteDocKeys.TransmitPower);
+        Need("遥控技术", RemoteDocKeys.RadioMode);
+        Need("遥控频率", RemoteDocKeys.RadioFrequency, RemoteDocKeys.RfOther);
+        Need("遥控技术（第二处）", RemoteDocKeys.RadioModeSecond);
+        Need("遥控协议", RemoteDocKeys.Protocol, RemoteDocKeys.Protocol + "Other");
+        Need("通道数量", RemoteDocKeys.ChannelQuantity);
+        Need("传输距离（室内）", RemoteDocKeys.RfDistanceIndoor);
+        Need("传输距离（室外）", RemoteDocKeys.RfDistanceOutdoor);
+        Need("产品应用场合", RemoteDocKeys.Applications, RemoteDocKeys.ApplicationsOther);
+        Need("丝印或镭雕图纸", RemoteDocKeys.SurfacePrint);
+        Need("认证要求", RemoteDocKeys.Certification, RemoteDocKeys.CertificationOther);
+        Need("质保期限", RemoteDocKeys.Warranty);
+        Need("产品特殊功能", RemoteDocKeys.SpecialFunction);
+        Need("客户特殊要求", RemoteDocKeys.OtherRequirement);
+
+        // ===== 二、产品使用工况 =====
+        Need("使用环境", RemoteDocKeys.UsageEnv, RemoteDocKeys.UsageOther);
+        Need("IP等级", RemoteDocKeys.IpDegree, RemoteDocKeys.IpOther);
+        Need("工作温度", RemoteDocKeys.WorkingTemp);
+        Need("静电防护等级", RemoteDocKeys.Esd);
+
+        // ===== 四、产品尺寸图 =====
+        Need("外形尺寸图", RemoteDocKeys.OverallDrawing);
+        Need("电控系统图", RemoteDocKeys.ControlDiagram);
+
+        // ===== 六、包装：每行尺寸 / 材质 / 内含数量 =====
+        foreach (var row in extra.Packages ?? new List<RemotePackageRow>())
+        {
+            var name = string.IsNullOrWhiteSpace(row.Name) ? "包装" : row.Name!.Trim();
+            var parts = new List<string>();
+            if (string.IsNullOrWhiteSpace(row.Size)) parts.Add("尺寸");
+            if (string.IsNullOrWhiteSpace(row.Material)) parts.Add("材质");
+            if (string.IsNullOrWhiteSpace(row.Qty)) parts.Add("数量");
+            if (parts.Count > 0) missing.Add($"{name}（{string.Join(" / ", parts)}）");
+        }
+
+        return missing;
+    }
 }
 
 

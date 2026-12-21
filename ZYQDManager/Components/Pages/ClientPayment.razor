@@ -5,45 +5,41 @@
 <PageTitle>客户付款方式</PageTitle>
 
 <div class="personnel-page">
-    <MudPaper Class="pa-3" Outlined="true">
-        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
-            <MudTabs @bind-ActivePanelIndex="_tab" Rounded="true" PanelClass="pa-0">
-                <MudTabPanel Text="客户付款方式"/>
-                <MudTabPanel Text="付款方式列表"/>
-            </MudTabs>
-            <MudSpacer/>
-            @if (_tab == 0)
+    <div class="pay-toolbar">
+        <MudTabs @bind-ActivePanelIndex="_tab" Rounded="true" PanelClass="pa-0">
+            <MudTabPanel Text="客户付款方式"/>
+            <MudTabPanel Text="付款方式列表"/>
+        </MudTabs>
+        <MudSpacer/>
+        @if (_tab == 0)
+        {
+            <MudTextField @bind-Value="_keyword"
+                          Label="客户编号 / 付款方式"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          Class="personnel-filter-input"
+                          OnKeyUp="OnKeywordKeyUp"/>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="ReloadClientAsync" Disabled="_busy">查询</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearFilter" Disabled="_busy">清空</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="ReloadClientAsync" Disabled="_busy">刷新</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreateClient" Disabled="_busy">新增客户付款</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                       StartIcon="@(_exporting ? Icons.Material.Filled.HourglassTop : Icons.Material.Filled.FileDownload)"
+                       OnClick="ExportClientsExcel" Disabled="_busy">@(_exporting ? "导出中…" : "导出Excel")</MudButton>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="ReloadTypesAsync" Disabled="_busy">刷新</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                       StartIcon="@(_exporting ? Icons.Material.Filled.HourglassTop : Icons.Material.Filled.FileDownload)"
+                       OnClick="ExportPayTypesExcel" Disabled="_busy">@(_exporting ? "导出中…" : "导出Excel")</MudButton>
+            @if (_isAdmin)
             {
-                <MudTextField @bind-Value="_keyword"
-                              Label="客户编号 / 付款方式"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              Immediate="true"
-                              Class="personnel-filter-input"
-                              OnKeyUp="OnKeywordKeyUp"/>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="ReloadClientAsync" Disabled="_busy">查询</MudButton>
-                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearFilter" Disabled="_busy">清空</MudButton>
-                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="ReloadClientAsync" Disabled="_busy">刷新</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreateClient" Disabled="_busy">新增客户付款</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Success"
-                           StartIcon="@(_exporting ? Icons.Material.Filled.HourglassTop : Icons.Material.Filled.FileDownload)"
-                           OnClick="ExportClientsExcel" Disabled="_busy">@(_exporting ? "导出中…" : "导出Excel")</MudButton>
-                <MudText Typo="Typo.subtitle2" Class="ml-2">共 @_clients.Count 项</MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreateType" Disabled="_busy">新增付款方式</MudButton>
             }
-            else
-            {
-                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="ReloadTypesAsync" Disabled="_busy">刷新</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Success"
-                           StartIcon="@(_exporting ? Icons.Material.Filled.HourglassTop : Icons.Material.Filled.FileDownload)"
-                           OnClick="ExportPayTypesExcel" Disabled="_busy">@(_exporting ? "导出中…" : "导出Excel")</MudButton>
-                @if (_isAdmin)
-                {
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreateType" Disabled="_busy">新增付款方式</MudButton>
-                }
-                <MudText Typo="Typo.subtitle2" Class="ml-2">共 @_types.Count 项</MudText>
-            }
-        </MudStack>
-    </MudPaper>
+        }
+    </div>
 
     @if (_exporting)
     {
@@ -67,7 +63,10 @@
         }
         else if (_tab == 0)
         {
-            <MudTable Items="_clients"
+            <MudTable @ref="_clientTable"
+                      ServerData="LoadClientsServerData"
+                      @bind-CurrentPage="_clientCurrentPage"
+                      RowsPerPage="@_clientRowsPerPage"
                       Hover="true"
                       Dense="true"
                       Striped="true"
@@ -100,11 +99,19 @@
                 <NoRecordsContent>
                     <MudText Class="pa-4 mud-text-secondary">暂无客户付款记录</MudText>
                 </NoRecordsContent>
+                <PagerContent>
+                    <MudTablePager PageSizeOptions="new int[] { 20, 50, 100 }"
+                                   RowsPerPageString="每页行数："
+                                   InfoFormat="显示第 {first_item} 到第 {last_item} 条，共 {all_items} 条"/>
+                </PagerContent>
             </MudTable>
         }
         else
         {
-            <MudTable Items="_types"
+            <MudTable @ref="_typeTable"
+                      ServerData="LoadTypesServerData"
+                      @bind-CurrentPage="_typeCurrentPage"
+                      RowsPerPage="@_typeRowsPerPage"
                       Hover="true"
                       Dense="true"
                       Striped="true"
@@ -139,6 +146,11 @@
                 <NoRecordsContent>
                     <MudText Class="pa-4 mud-text-secondary">暂无付款方式</MudText>
                 </NoRecordsContent>
+                <PagerContent>
+                    <MudTablePager PageSizeOptions="new int[] { 20, 50, 100 }"
+                                   RowsPerPageString="每页行数："
+                                   InfoFormat="显示第 {first_item} 到第 {last_item} 条，共 {all_items} 条"/>
+                </PagerContent>
             </MudTable>
         }
     </MudPaper>
@@ -205,6 +217,12 @@
     private List<string>? _allowedClientNos;
     private List<ZyqdClientPaymentModel> _clients = [];
     private List<ZyqdBalancePayTypeModel> _types = [];
+    private MudTable<ZyqdClientPaymentModel>? _clientTable;
+    private MudTable<ZyqdBalancePayTypeModel>? _typeTable;
+    private int _clientCurrentPage;
+    private int _typeCurrentPage;
+    private int _clientRowsPerPage = 20;
+    private int _typeRowsPerPage = 20;
 
     private bool _clientDialogOpen;
     private int _editClientId;
@@ -282,6 +300,7 @@
             _busy = false;
             _listLoaded = true;
         }
+        _typeTable?.ReloadServerData();
     }
 
     private async Task ReloadClientAsync()
@@ -300,6 +319,33 @@
             _busy = false;
             _listLoaded = true;
         }
+        _clientTable?.ReloadServerData();
+    }
+
+    private Task<TableData<ZyqdClientPaymentModel>> LoadClientsServerData(TableState state, CancellationToken ct)
+    {
+        var skip = state.Page * state.PageSize;
+        var items = _clients.Skip(skip).Take(state.PageSize).ToList();
+        _clientCurrentPage = state.Page;
+        _clientRowsPerPage = state.PageSize;
+        return Task.FromResult(new TableData<ZyqdClientPaymentModel>
+        {
+            Items = items,
+            TotalItems = _clients.Count
+        });
+    }
+
+    private Task<TableData<ZyqdBalancePayTypeModel>> LoadTypesServerData(TableState state, CancellationToken ct)
+    {
+        var skip = state.Page * state.PageSize;
+        var items = _types.Skip(skip).Take(state.PageSize).ToList();
+        _typeCurrentPage = state.Page;
+        _typeRowsPerPage = state.PageSize;
+        return Task.FromResult(new TableData<ZyqdBalancePayTypeModel>
+        {
+            Items = items,
+            TotalItems = _types.Count
+        });
     }
 
     private async Task ClearFilter()
@@ -589,7 +635,14 @@
         flex-direction: column;
         height: 100%;
         min-height: 0;
-        gap: 12px;
+        gap: 8px;
+    }
+
+    .pay-toolbar {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
     }
 
     .personnel-table-wrap {
@@ -613,6 +666,12 @@
         overflow: auto !important;
         scrollbar-gutter: stable;
         padding-bottom: 1px;
+    }
+
+    .personnel-table .mud-table-pagination {
+        flex: 0 0 auto !important;
+        margin-top: auto;
+        border-top: 1px solid var(--mud-palette-lines-default);
     }
 
     .personnel-table .mud-table-head .mud-table-cell {

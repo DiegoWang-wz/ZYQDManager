@@ -3,6 +3,7 @@
 @implements IDisposable
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject CentralAuthService Auth
+@inject UserDirectoryService Directory
 @inject LocalStorageHelper LocalStorage
 
 <PageTitle>登录 - 遮阳管理系统</PageTitle>
@@ -25,6 +26,7 @@
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Disabled="_busy"
+                                  Required="true"
                                   Immediate="true"
                                   OnKeyDown="OnKeyDown"/>
                     <MudTextField @bind-Value="_reg.DisplayName"
@@ -32,6 +34,7 @@
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Disabled="_busy"
+                                  Required="true"
                                   Immediate="true"
                                   OnKeyDown="OnKeyDown"/>
                     <MudTextField @bind-Value="_reg.Password"
@@ -43,6 +46,7 @@
                                   AdornmentIcon="@PwdIcon(_regPwdVisible)"
                                   OnAdornmentClick="@(() => _regPwdVisible = !_regPwdVisible)"
                                   Disabled="_busy"
+                                  Required="true"
                                   Immediate="true"
                                   OnKeyDown="OnKeyDown"/>
                     <MudTextField @bind-Value="_reg.PasswordConfirm"
@@ -54,6 +58,7 @@
                                   AdornmentIcon="@PwdIcon(_regPwd2Visible)"
                                   OnAdornmentClick="@(() => _regPwd2Visible = !_regPwd2Visible)"
                                   Disabled="_busy"
+                                  Required="true"
                                   Immediate="true"
                                   OnKeyDown="OnKeyDown"/>
                     <MudTextField @bind-Value="RegEmail"
@@ -61,6 +66,7 @@
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Disabled="_busy"
+                                  Required="true"
                                   Immediate="true"
                                   OnKeyDown="OnKeyDown"/>
                     <div class="auth-code-row">
@@ -69,6 +75,7 @@
                                       Variant="Variant.Outlined"
                                       Margin="Margin.Dense"
                                       Disabled="_busy"
+                                      Required="true"
                                       Immediate="true"
                                       OnKeyDown="OnKeyDown"
                                       Class="auth-code-field"/>
@@ -86,11 +93,26 @@
                                Variant="Variant.Outlined"
                                Margin="Margin.Dense"
                                Disabled="_busy"
+                               Required="true"
                                AnchorOrigin="Origin.BottomCenter"
                                TransformOrigin="Origin.TopCenter">
                         @foreach (var dept in ZyqdDepartments.All)
                         {
                             <MudSelectItem Value="@dept">@dept</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudSelect T="string"
+                               @bind-Value="_reg.Role"
+                               Label="身份"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense"
+                               Disabled="_busy"
+                               Required="true"
+                               AnchorOrigin="Origin.BottomCenter"
+                               TransformOrigin="Origin.TopCenter">
+                        @foreach (var opt in RegisterRoles)
+                        {
+                            <MudSelectItem Value="@opt.Value">@opt.Label</MudSelectItem>
                         }
                     </MudSelect>
                 </div>
@@ -437,6 +459,14 @@
     private const int PanelLogin = 1;
     private const int PanelForgot = 2;
 
+    /// <summary>自助注册可选身份：业务员 / 研发工程师 / 测试员（检测员）。</summary>
+    private static readonly (string Value, string Label)[] RegisterRoles =
+    [
+        (AppRoles.Operator, "业务员"),
+        (AppRoles.RdEngineer, "研发工程师"),
+        (AppRoles.Inspector, "测试员")
+    ];
+
     private int _panel = PanelLogin;
     private string _empNo = "";
     private string _password = "";
@@ -454,6 +484,10 @@
     private bool _checkedRedirect;
     private int _codeCooldown;
     private CancellationTokenSource? _cooldownCts;
+
+    /// <summary>登录后要回到的页面（邮件里的单据链接带过来的）。</summary>
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
 
     private readonly RegisterForm _reg = new();
     private readonly ForgotForm _fp = new();
@@ -518,7 +552,7 @@
                 }
 
                 var auth = await Auth.GetStoredAsync();
-                NavManager.NavigateTo(AppRoles.HomePath(auth?.Role), replace: true);
+                NavManager.NavigateTo(TargetAfterLogin(auth?.Role), replace: true);
                 return;
             }
         }
@@ -794,7 +828,7 @@
 
             Notify.Show("登录成功", Severity.Success);
             var auth = await Auth.GetStoredAsync();
-            NavManager.NavigateTo(AppRoles.HomePath(auth?.Role), replace: true);
+            NavManager.NavigateTo(TargetAfterLogin(auth?.Role), replace: true);
         }
         catch (Exception ex)
         {
@@ -805,6 +839,19 @@
         {
             _busy = false;
         }
+    }
+
+    /// <summary>
+    /// 登录成功后去哪：邮件链接带过来的 returnUrl 优先（只接受站内相对地址），否则按角色回首页。
+    /// </summary>
+    private string TargetAfterLogin(string? role)
+    {
+        var back = (ReturnUrl ?? "").Trim();
+        if (back.StartsWith('/') && !back.StartsWith("//", StringComparison.Ordinal)
+            && !back.StartsWith("/login", StringComparison.OrdinalIgnoreCase))
+            return back;
+
+        return AppRoles.HomePath(role);
     }
 
     private async Task RegisterAsync()
@@ -820,6 +867,7 @@
         if (string.IsNullOrWhiteSpace(_reg.Email)) missing.Add("邮箱");
         if (string.IsNullOrWhiteSpace(_reg.Code)) missing.Add("邮箱验证码");
         if (string.IsNullOrWhiteSpace(_reg.Department)) missing.Add("部门");
+        if (string.IsNullOrWhiteSpace(_reg.Role)) missing.Add("身份");
         if (missing.Count > 0)
         {
             _error = "请填写" + string.Join("、", missing);
@@ -862,13 +910,20 @@
                 {
                     Department = _reg.Department,
                     Email = _reg.Email
-                });
+                },
+                _reg.Role);
             if (!ok)
             {
                 _error = msg ?? "注册失败";
                 Notify.Show(_error, Severity.Error);
                 return;
             }
+
+            // 账号中心（CentralUsers）写成功后，同步本地员工快照（T_ZYQD_Employee）的岗位/部门，
+            // 两处必须一起变，否则业务列表 join 出来还是旧身份。
+            await Directory.UpsertEmployeeAsync(
+                _reg.EmpNo, _reg.DisplayName, _reg.Department, _reg.Role,
+                isActive: data?.IsActive ?? true);
 
             string tip = data?.Created == true
                 ? "注册成功，请直接登录。"
@@ -1179,6 +1234,7 @@
         public string Email { get; set; } = "";
         public string Code { get; set; } = "";
         public string Department { get; set; } = "";
+        public string Role { get; set; } = "";
     }
 
     private sealed class ForgotForm

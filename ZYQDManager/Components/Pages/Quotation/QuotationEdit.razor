@@ -107,7 +107,8 @@
                         <MudDatePicker @bind-Date="QuotaDate"
                                        Label="报价日期"
                                        DateFormat="yyyy-MM-dd"
-                                       Culture="@(CultureInfo.InvariantCulture)"
+                                       TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                       Culture="@ChineseMudLocalizer.DateCulture"
                                        Variant="Variant.Outlined"
                                        Margin="Margin.Dense"
                                        Editable="true"
@@ -118,7 +119,7 @@
             </MudPaper>
 
             @{
-                var hasAnyLines = _doc.Details.Count > 0;
+                var hasAnyLines = _doc.Details.Any(x => !IsPlaceholderLine(x));
                 var emptyTypes = QuotationBaseTypes.All
                     .Where(t => LinesOf(t.Key).Count == 0)
                     .ToArray();
@@ -703,6 +704,9 @@
                 var qn = (doc.Main.Quota_No ?? "").Trim();
                 if (qn.Length > 0 && !qn.EndsWith("-COPY", StringComparison.OrdinalIgnoreCase))
                     doc.Main.Quota_No = qn + "-COPY";
+                // 复制时先丢弃历史占位行（此时 Id 仍是原主键，能识别）；随后再清零 Id。
+                // 否则清零后 Id=0 的行不再被当作占位行，会在新单据里显示为空行。
+                doc.Details.RemoveAll(IsPlaceholderLine);
                 foreach (var d in doc.Details)
                 {
                     d.Id = 0;
@@ -939,8 +943,34 @@
         _main.signature_url = opt.SignatureUrl;
     }
 
+    /// <summary>
+    /// 某品类的可显示行。老库每张明细表都带一串「空占位行」（型号为空、金额全 0），
+    /// 迁移后原样留在库里，直接渲染就会多出没有数据的空白小节 —— 这里统一过滤掉，
+    /// 保证「没有数据的部件不显示」。
+    /// </summary>
     private List<QuotationDetailLineDto> LinesOf(string itemType)
-        => _doc.Details.Where(x => QuotationBaseTypes.Normalize(x.ItemType) == itemType).ToList();
+        => _doc.Details
+            .Where(x => QuotationBaseTypes.Normalize(x.ItemType) == itemType && !IsPlaceholderLine(x))
+            .ToList();
+
+    /// <summary>老库迁移过来的空占位行：没型号、没基础物料、没备注、四档数量与单价全为 0。</summary>
+    private static bool IsPlaceholderLine(QuotationDetailLineDto x)
+    {
+        // 只过滤“从库里读出的历史占位行”（有主键 Id）。界面上刚新增、尚未保存的行 Id=0，
+        // 即便还没填型号也必须显示，否则点“电机”等按钮后表格不出现、看起来点不动。
+        if (x.Id <= 0) return false;
+        if (!string.IsNullOrWhiteSpace(x.Part_No)) return false;
+        if (x.BaseId is > 0) return false;
+        if (!string.IsNullOrWhiteSpace(x.Note)) return false;
+
+        for (var t = 1; t <= QuotationDetailLineDto.MaxTiers; t++)
+        {
+            if ((x.GetQty(t) ?? 0m) != 0m) return false;
+            if ((x.GetPrice(t) ?? 0m) != 0m) return false;
+        }
+
+        return true;
+    }
 
     private List<QuotationPartOptionDto> PartsOf(string itemType)
         => _parts.TryGetValue(itemType, out var list) ? list : [];

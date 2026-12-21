@@ -26,7 +26,10 @@ public class SqlServerDbContext : DbContext
     public DbSet<ZyqdCotractPiModel> CotractPis => Set<ZyqdCotractPiModel>();
     public DbSet<ZyqdBalancePayTypeModel> BalancePayTypes => Set<ZyqdBalancePayTypeModel>();
     public DbSet<ZyqdClientPaymentModel> ClientPayments => Set<ZyqdClientPaymentModel>();
+    public DbSet<ZyqdClientAliasModel> ClientAliases => Set<ZyqdClientAliasModel>();
     public DbSet<ZyqdCustomsAndPackingModel> CustomsAndPackings => Set<ZyqdCustomsAndPackingModel>();
+    public DbSet<ZyqdDomesticContractModel> DomesticContracts => Set<ZyqdDomesticContractModel>();
+    public DbSet<ZyqdDomesticContractItemModel> DomesticContractItems => Set<ZyqdDomesticContractItemModel>();
     public DbSet<ZyqdSirMainModel> SirMains => Set<ZyqdSirMainModel>();
     public DbSet<ZyqdSirDetailModel> SirDetails => Set<ZyqdSirDetailModel>();
     public DbSet<ZyqdSirSampleForFilingModel> SirSamples => Set<ZyqdSirSampleForFilingModel>();
@@ -136,6 +139,7 @@ public class SqlServerDbContext : DbContext
             entity.Property(e => e.Id).ValueGeneratedOnAdd();
             entity.HasIndex(e => e.ProjectGuid).IsUnique();
             entity.Property(e => e.ProductType).HasMaxLength(50);
+            entity.Property(e => e.ProjectNo).HasMaxLength(100);
             entity.Property(e => e.Status).HasMaxLength(50);
             entity.Property(e => e.DeleteFlag).HasMaxLength(1);
         });
@@ -199,6 +203,26 @@ public class SqlServerDbContext : DbContext
             entity.Property(e => e.DocumentGuid).HasColumnName("Guid");
         });
 
+        modelBuilder.Entity<ZyqdDomesticContractModel>(entity =>
+        {
+            entity.ToTable("T_ZYQD_Cotract_Domestic");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedOnAdd();
+            entity.Property(e => e.DocumentGuid).HasColumnName("Guid");
+            entity.HasIndex(e => e.DocumentGuid);
+            entity.HasIndex(e => e.ContractNo);
+            entity.HasIndex(e => e.CreateTime);
+        });
+
+        modelBuilder.Entity<ZyqdDomesticContractItemModel>(entity =>
+        {
+            entity.ToTable("T_ZYQD_Cotract_Domestic_Item");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedOnAdd();
+            entity.Property(e => e.DocumentGuid).HasColumnName("Guid");
+            entity.HasIndex(e => e.DocumentGuid);
+        });
+
         modelBuilder.Entity<ZyqdBalancePayTypeModel>(entity =>
         {
             entity.ToTable("T_ZYQD_Balance_PayType");
@@ -222,6 +246,20 @@ public class SqlServerDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.BalancePayTypeId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ZyqdClientAliasModel>(entity =>
+        {
+            entity.ToTable("T_ZYQD_Client_Alias");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedOnAdd();
+            entity.Property(e => e.ClientNo).HasMaxLength(50);
+            entity.Property(e => e.ClientName).HasMaxLength(200);
+            entity.Property(e => e.MasterClientNo).HasMaxLength(50);
+            entity.Property(e => e.Remark).HasMaxLength(500);
+            entity.Property(e => e.CreatePerson).HasMaxLength(50);
+            entity.Property(e => e.UpdatePerson).HasMaxLength(50);
+            entity.Property(e => e.deleteSigh).HasMaxLength(1);
         });
 
         modelBuilder.Entity<ZyqdSirMainModel>(entity =>

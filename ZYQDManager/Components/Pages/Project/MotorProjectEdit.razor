@@ -45,11 +45,11 @@
             </tr>
             <tr>
                 <th>提出需求日期</th>
-                <td><MudDatePicker @bind-Date="_timeToRequest" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:220px"/></td>
+                <td><MudDatePicker @bind-Date="_timeToRequest" DateFormat="yyyy-MM-dd" TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat" Culture="@ChineseMudLocalizer.DateCulture" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:220px"/></td>
             </tr>
             <tr>
                 <th>要求完成日期</th>
-                <td><MudDatePicker @bind-Date="_requiredCompletion" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:220px"/></td>
+                <td><MudDatePicker @bind-Date="_requiredCompletion" DateFormat="yyyy-MM-dd" TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat" Culture="@ChineseMudLocalizer.DateCulture" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:220px"/></td>
             </tr>
             <tr>
                 <th class="req">客户</th>
@@ -58,6 +58,14 @@
             <tr>
                 <th>客户产品编号</th>
                 <td><MudTextField @bind-Value="_model.CustomerPartCode" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-md"/></td>
+            </tr>
+            <tr>
+                <th>项目编号</th>
+                <td>
+                    <MudTextField @bind-Value="_projectNo" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                  Class="field-md" ReadOnly="@(!_canEditProjectNo)"
+                                  HelperText="@(_canEditProjectNo ? null : "仅销售经理可填写")"/>
+                </td>
             </tr>
 
             <tr>
@@ -72,9 +80,9 @@
                 <th class="req">03.输入电压(V)</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.InputVoltage" Class="radio-wrap">
-                        @foreach (var v in _voltages)
+                        @foreach (var o in MotorProjectOptions.VoltageChoices)
                         {
-                            <MudRadio T="string" Value="@v" Dense="true">@v</MudRadio>
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
                         }
                     </MudRadioGroup>
                     <MudTextField @bind-Value="_model.InputVoltageOther" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-sm" Adornment="Adornment.End" AdornmentText="V"/>
@@ -108,10 +116,10 @@
                 <th class="req">08.遥控频率</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.RemoteFrequency" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("433.92 MHz")" Dense="true">433.92 MHz</MudRadio>
-                        <MudRadio T="string" Value="@("447.x MHz")" Dense="true">447.x MHz</MudRadio>
-                        <MudRadio T="string" Value="@("868.x MHz")" Dense="true">868.x MHz</MudRadio>
-                        <MudRadio T="string" Value="@("其它Other")" Dense="true">其它</MudRadio>
+                        @foreach (var o in MotorProjectOptions.RadioFrequencyChoices)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                     <div class="inline-fields mt-1">
                         <MudTextField @bind-Value="_model.RemoteFrequencyOther" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-sm" Adornment="Adornment.End" AdornmentText="MHz"/>
@@ -124,9 +132,10 @@
                 <th class="req">09.遥控技术</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.RemoteTechnology" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("None")" Dense="true">None</MudRadio>
-                        <MudRadio T="string" Value="@("单向Single-way")" Dense="true">单向</MudRadio>
-                        <MudRadio T="string" Value="@("双向Bi-directional")" Dense="true">双向</MudRadio>
+                        @foreach (var o in MotorProjectOptions.RadioTechnologies)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                 </td>
             </tr>
@@ -134,9 +143,10 @@
                 <th class="req">10.遥控协议</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.RemoteProtocol" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("捷昌Standard")" Dense="true">捷昌</MudRadio>
-                        <MudRadio T="string" Value="@("客户Customized")" Dense="true">客户</MudRadio>
-                        <MudRadio T="string" Value="@("其它Other")" Dense="true">其它</MudRadio>
+                        @foreach (var o in MotorProjectOptions.Protocols)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                     <MudTextField @bind-Value="_model.RemoteProtocolOther" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-sm"/>
                 </td>
@@ -145,11 +155,10 @@
                 <th class="req">11.功能</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.MotorFunction" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("None")" Dense="true">None</MudRadio>
-                        <MudRadio T="string" Value="@("RS485")" Dense="true">RS485</MudRadio>
-                        <MudRadio T="string" Value="@("干触点Dry Contact")" Dense="true">干触点</MudRadio>
-                        <MudRadio T="string" Value="@("强电开关 Power Switch")" Dense="true">强电开关</MudRadio>
-                        <MudRadio T="string" Value="@("其它Other")" Dense="true">其它</MudRadio>
+                        @foreach (var o in MotorProjectOptions.Functions)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                 </td>
             </tr>
@@ -157,10 +166,10 @@
                 <th class="req">12.智能模块</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.SmartModule" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("蓝牙Bluetooth")" Dense="true">蓝牙</MudRadio>
-                        <MudRadio T="string" Value="@("WIFI")" Dense="true">WIFI</MudRadio>
-                        <MudRadio T="string" Value="@("Zigbee")" Dense="true">Zigbee</MudRadio>
-                        <MudRadio T="string" Value="@("其它Other")" Dense="true">其它</MudRadio>
+                        @foreach (var o in MotorProjectOptions.SmartModuleChoices)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                     <MudTextField @bind-Value="_model.SmartModuleOther" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-sm"/>
                 </td>
@@ -169,11 +178,10 @@
                 <th class="req">13.IP等级</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.IpLevel" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("IP40")" Dense="true">IP40</MudRadio>
-                        <MudRadio T="string" Value="@("IP44")" Dense="true">IP44</MudRadio>
-                        <MudRadio T="string" Value="@("IP45")" Dense="true">IP45</MudRadio>
-                        <MudRadio T="string" Value="@("IP66")" Dense="true">IP66</MudRadio>
-                        <MudRadio T="string" Value="@("其它other")" Dense="true">其它</MudRadio>
+                        @foreach (var o in MotorProjectOptions.IpLevels)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                     <MudTextField @bind-Value="_model.IpLevelOther" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-sm"/>
                 </td>
@@ -182,8 +190,10 @@
                 <th class="req">14.快充</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.FastCharge" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("是Yes")" Dense="true">是</MudRadio>
-                        <MudRadio T="string" Value="@("否No")" Dense="true">否</MudRadio>
+                        @foreach (var o in MotorProjectOptions.YesNo)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                 </td>
             </tr>
@@ -191,9 +201,9 @@
                 <th>15.输入电源</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.InputPower" Class="radio-wrap">
-                        @foreach (var v in _inputPowers)
+                        @foreach (var o in MotorProjectOptions.InputPowers)
                         {
-                            <MudRadio T="string" Value="@v" Dense="true">@v</MudRadio>
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
                         }
                     </MudRadioGroup>
                 </td>
@@ -221,10 +231,10 @@
                     <div class="mt-1">
                         <span class="sub-label">供电接口</span>
                         <MudRadioGroup T="string" @bind-Value="_model.ChargingMethod" Class="radio-wrap">
-                            <MudRadio T="string" Value="@("Type-C")" Dense="true">TypeC</MudRadio>
-                            <MudRadio T="string" Value="@("Micro-USB")" Dense="true">MicroUSB</MudRadio>
-                            <MudRadio T="string" Value="@("None")" Dense="true">无</MudRadio>
-                            <MudRadio T="string" Value="@("其它Other")" Dense="true">其它</MudRadio>
+                            @foreach (var o in MotorProjectOptions.ChargePorts)
+                            {
+                                <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                            }
                         </MudRadioGroup>
                         <MudTextField @bind-Value="_model.ChargingMethodNo" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-sm"/>
                     </div>
@@ -239,19 +249,19 @@
                     <div class="mt-1">
                         <span class="sub-label">线材认证</span>
                         <MudRadioGroup T="string" @bind-Value="_model.CordCertified" Class="radio-wrap">
-                            <MudRadio T="string" Value="@("UL")" Dense="true">UL</MudRadio>
-                            <MudRadio T="string" Value="@("VDE")" Dense="true">VDE</MudRadio>
-                            <MudRadio T="string" Value="@("CCC")" Dense="true">CCC</MudRadio>
+                            @foreach (var o in MotorProjectOptions.CordCerts)
+                            {
+                                <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                            }
                         </MudRadioGroup>
                     </div>
                     <div class="mt-1">
                         <span class="sub-label">线材型号/类型</span>
                         <MudRadioGroup T="string" @bind-Value="_model.CordType" Class="radio-wrap">
-                            <MudRadio T="string" Value="@("2-core wire")" Dense="true">2芯</MudRadio>
-                            <MudRadio T="string" Value="@("3-core wire")" Dense="true">3芯</MudRadio>
-                            <MudRadio T="string" Value="@("4-core wire")" Dense="true">4芯</MudRadio>
-                            <MudRadio T="string" Value="@("5-core wire")" Dense="true">5芯</MudRadio>
-                            <MudRadio T="string" Value="@("其它Other")" Dense="true">其它</MudRadio>
+                            @foreach (var o in MotorProjectOptions.CordTypes)
+                            {
+                                <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                            }
                         </MudRadioGroup>
                         <MudTextField @bind-Value="_model.CordTypeOther" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-sm"/>
                     </div>
@@ -307,9 +317,10 @@
                 <th>26.使用环境</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.UsageEnv" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("室内Indoor")" Dense="true">室内</MudRadio>
-                        <MudRadio T="string" Value="@("室外Outdoor")" Dense="true">室外</MudRadio>
-                        <MudRadio T="string" Value="@("特殊环境Special environment")" Dense="true">特殊环境</MudRadio>
+                        @foreach (var o in MotorProjectOptions.UsageEnvs)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                     <MudTextField @bind-Value="_model.UsageEnvOther" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-md" Placeholder="注明具体环境"/>
                 </td>
@@ -327,8 +338,10 @@
                 <th>28.是否需提供样机</th>
                 <td>
                     <MudRadioGroup T="string" @bind-Value="_model.IsPrototypeNeeded" Class="radio-wrap">
-                        <MudRadio T="string" Value="@("是Yes")" Dense="true">是</MudRadio>
-                        <MudRadio T="string" Value="@("否No")" Dense="true">否</MudRadio>
+                        @foreach (var o in MotorProjectOptions.YesNo)
+                        {
+                            <MudRadio T="string" Value="@o.Value" Dense="true">@o.Label</MudRadio>
+                        }
                     </MudRadioGroup>
                 </td>
             </tr>
@@ -336,11 +349,11 @@
                 <th>29.样机明细</th>
                 <td class="inline-fields">
                     <span>提供时间</span>
-                    <MudDatePicker @bind-Date="_prototypeProvided" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:180px"/>
+                    <MudDatePicker @bind-Date="_prototypeProvided" DateFormat="yyyy-MM-dd" TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat" Culture="@ChineseMudLocalizer.DateCulture" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:180px"/>
                     <span>数量</span>
                     <MudTextField @bind-Value="_model.PrototypeQuantity" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="field-sm"/>
                     <span>预计确认时间</span>
-                    <MudDatePicker @bind-Date="_prototypeConfirm" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:180px"/>
+                    <MudDatePicker @bind-Date="_prototypeConfirm" DateFormat="yyyy-MM-dd" TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat" Culture="@ChineseMudLocalizer.DateCulture" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:180px"/>
                 </td>
             </tr>
             <tr>
@@ -542,18 +555,12 @@
     private string? _lastSavedText;
     private bool _loaded;
 
-    private static readonly string[] _voltages =
-    [
-        "5V", "8.4V", "12V", "24V", "110V", "230V", "100-240V", "其它电压"
-    ];
+    /// <summary>项目编号存项目主表，立项单模型里没有这个字段，单独维护。</summary>
+    private string? _projectNo;
 
-    private static readonly string[] _inputPowers =
-    [
-        "AC110V/60Hz", "AC230V/50Hz", "AC100-240V",
-        "12V/2A适配器Adapter12V/2A", "12V/3A适配器Adapter12V/3A", "12V/4A适配器Adapter12V/4A",
-        "8.4V/1A适配器Adapter8.4V/1A", "24V/1A适配器Adapter24V/1A",
-        "两节锂电池Li-on Battery 2 cell", "三节锂电池Li-on Battery 3 cell", "四节锂电池Li-on Battery 4 cell"
-    ];
+    /// <summary>登录人角色，决定项目编号是否可编辑（仅销售经理可填写）。</summary>
+    private string? _myRole;
+    private bool _canEditProjectNo => AppRoles.IsSalesManager(_myRole);
 
     private static bool Flag(string? v) =>
         string.Equals(v, "True", StringComparison.OrdinalIgnoreCase)
@@ -581,6 +588,8 @@
     private async Task InitNewAsync()
     {
         var auth = await Auth.GetStoredAsync();
+        _myRole = auth?.Role;
+        _projectNo = null;
         _model = new MotorLxModel
         {
             VersionNo = "vn",
@@ -615,6 +624,10 @@
             _prototypeProvided = row.PrototypeProvidedTime?.Date;
             _prototypeConfirm = row.ExpectedPrototypeConfirmTime?.Date;
             _lastSavedText = DateDisplay.Format(row.UpdateTime ?? row.CreateTime, "");
+
+            var auth = await Auth.GetStoredAsync();
+            _myRole = auth?.Role;
+            _projectNo = await MotorLx.GetProjectNoAsync(row.ProjectGuid);
         }
         catch (Exception ex)
         {
@@ -646,6 +659,16 @@
             var result = await MotorLx.SaveDraftAsync(_model, auth?.EmpNo, auth?.EmpNo);
             _model.ProjectGuid = result.ProjectGuid;
             _model.DocGuid = result.DocGuid;
+
+            // 项目编号在项目主表上，只有销售经理能改；其他角色保存立项单时不碰这个字段
+            if (_canEditProjectNo)
+            {
+                var noResult = await MotorLx.SaveProjectNoAsync(
+                    result.ProjectGuid, _projectNo, auth?.EmpNo, auth?.Role);
+                if (!noResult.Ok)
+                    Notify.Show(noResult.Message, Severity.Warning);
+            }
+
             _lastSavedText = DateDisplay.Format(DateTime.Now, "");
             Notify.Show(result.Created ? "已保存，GUID 已生成" : "已保存", Severity.Success);
 

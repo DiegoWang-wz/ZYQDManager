@@ -2,6 +2,8 @@
 @rendermode InteractiveServer
 @using ZYQDManager.Components.Pages.Contract
 @inject CentralAuthService Auth
+@inject CentralUserManagementService UsersApi
+@inject UserDirectoryService Directory
 @inject CentralUserInformationService UserInfo
 @inject CotractBaseService CotractBase
 
@@ -120,6 +122,28 @@
                                               Variant="Variant.Outlined"
                                               Disabled="@(_busy || _readOnly)"
                                               Immediate="true"/>
+                            </div>
+                            <div class="profile-field">
+                                @if (CanEditRole)
+                                {
+                                    <MudSelect T="string"
+                                               @bind-Value="_role"
+                                               Label="角色选择"
+                                               Variant="Variant.Outlined">
+                                        @foreach (var opt in SelfRoleOptions)
+                                        {
+                                            <MudSelectItem Value="@opt.Value">@opt.Label</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                }
+                                else
+                                {
+                                    <MudTextField Value="@_roleText"
+                                                  Label="角色选择"
+                                                  Variant="Variant.Outlined"
+                                                  Disabled="true"/>
+                                    <div class="profile-field-hint">管理员 / 经理身份由管理员在人员管理页面修改</div>
+                                }
                             </div>
                         </div>
                     </div>
@@ -470,6 +494,12 @@
         margin-bottom: 0;
     }
 
+    .profile-field-hint {
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--mud-palette-text-secondary);
+    }
+
     .profile-customers-count {
         margin-left: auto;
         font-size: 0.85rem;
@@ -677,7 +707,43 @@
     private string _empNo = "";
     private string _displayName = "";
     private string _englishName = "";
+    private string _role = "";
+    private string _roleOriginal = "";
     private string _roleText = "";
+
+    /// <summary>
+    /// 个人信息页允许自助维护的身份：业务员 / 研发工程师 / 检测员。
+    /// 不再按部门限制——注册时选错、或者部门调整后想换身份，自己在这里改就行。
+    /// </summary>
+    private static readonly (string Value, string Label)[] SelfRoleBaseOptions =
+    [
+        (AppRoles.Operator, "业务员"),
+        (AppRoles.RdEngineer, "研发工程师"),
+        (AppRoles.Inspector, "检测员")
+    ];
+
+    /// <summary>下拉项：三个自助身份 + 当前角色（若当前是管理角色，作为一项列出来，避免下拉空白）。</summary>
+    private IReadOnlyList<(string Value, string Label)> SelfRoleOptions
+    {
+        get
+        {
+            var list = new List<(string Value, string Label)>(SelfRoleBaseOptions);
+            var current = (_role ?? "").Trim();
+            if (current.Length > 0
+                && !list.Any(x => string.Equals(x.Value, current, StringComparison.OrdinalIgnoreCase)))
+            {
+                list.Insert(0, (current, AppRoles.Display(current, _empNo)));
+            }
+
+            return list;
+        }
+    }
+
+    /// <summary>管理员 / 销售经理 / 研发经理属于管理角色，只能由人员管理分配，本人不能自行切换。</summary>
+    private bool IsManagedRole => AppRoles.IsAdmin(_role, _empNo) || AppRoles.IsRdManager(_role);
+
+    /// <summary>普通身份随时可以自助切换，与当前部门无关。</summary>
+    private bool CanEditRole => !_busy && !_readOnly && !IsManagedRole;
     private string _department = "";
     private string _email = "";
     private string _phone = "";
@@ -686,6 +752,7 @@
     private string _signatureEn = "";
     private string _signatureUrlEn = "";
     private bool _viewAllCustomers;
+    private bool _viewAllProjects;
     private List<CustomerOptionDto> _customers = [];
 
     private bool HasSignatureImage => !LegacyFileUrl.IsBlankOrPlaceholder(_signatureUrl);
@@ -746,7 +813,9 @@
                 // 网络异常时保留本地缓存
             }
 
-            _roleText = RoleText(auth.Role, auth.EmpNo);
+            _role = (auth.Role ?? "").Trim();
+            _roleOriginal = _role;
+            _roleText = RoleText(_role, auth.EmpNo);
 
             var (ok, displayName, info, msg) = await UserInfo.GetAsync(_empNo);
             if (!ok)
@@ -766,6 +835,7 @@
             _signatureEn = info?.SignatureEn ?? "";
             _signatureUrlEn = info?.SignatureUrlEn ?? "";
             _viewAllCustomers = Auth.CanViewAllCustomers(auth, info);
+            _viewAllProjects = Auth.CanViewAllProjects(auth, info);
             _customers = _viewAllCustomers
                 ? []
                 : await CustomerAssign.GetByEmpNoAsync(_empNo);
@@ -894,6 +964,7 @@
                     Phone = (_phone ?? "").Trim(),
                     EnglishName = string.IsNullOrWhiteSpace(_englishName) ? null : _englishName.Trim(),
                     ViewAllCustomers = _viewAllCustomers,
+                    ViewAllProjects = _viewAllProjects,
                     Signature = sigName,
                     SignatureUrl = sigUrl,
                     SignatureEn = sigNameEn,
@@ -904,6 +975,42 @@
             {
                 Notify.Show(msg ?? "保存失败", Severity.Error);
                 return false;
+            }
+
+            var newRole = (_role ?? "").Trim();
+            if (CanEditRole
+                && newRole.Length > 0
+                && !string.Equals(newRole, _roleOriginal, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!SelfRoleOptions.Any(x => string.Equals(x.Value, newRole, StringComparison.OrdinalIgnoreCase)))
+                {
+                    Notify.Show("请选择有效身份", Severity.Warning);
+                    return false;
+                }
+
+                // 切换到业务员时 DefaultJoinControls 返回 null，这里显式传空字典，
+                // 让服务端把旧角色的页面权限清掉，避免降级后还能看到研发/检测菜单。
+                var (roleOk, roleMsg) = await UsersApi.SaveSelfRoleAsync(
+                    newRole,
+                    AppRoles.DefaultJoinControls(newRole) ?? new Dictionary<string, ControlPermissionApiDto>());
+                if (!roleOk)
+                {
+                    Notify.Show(roleMsg ?? "角色保存失败", Severity.Error);
+                    return false;
+                }
+
+                _roleOriginal = newRole;
+                _roleText = RoleText(newRole, _empNo);
+                // CentralUsers 改完立刻同步本地映射表 T_ZYQD_Employee，避免岗位快照过期
+                await Directory.UpsertEmployeeAsync(_empNo, null, null, newRole, true);
+                try
+                {
+                    await Auth.RefreshPermissionsAsync();
+                }
+                catch
+                {
+                    // 角色已保存；本地权限缓存刷新失败时下次进入页面会重新拉取
+                }
             }
 
             return true;

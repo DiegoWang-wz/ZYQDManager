@@ -86,6 +86,15 @@ public class RemotePermissionService
 
         if (version is null) return "未找到版本信息，无法校验审批权限";
 
+        // 特殊化：部门经理组共用一个审批节点（规格书 / 承认书的研发经理审批）。
+        // 只要审批人是本项目工程师所属部门的研发经理，就视为已指派，不必是版本上记的那一位。
+        if (!final)
+        {
+            var department = await GetEngineerDepartmentAsync(projectGuid, versionNo, ct);
+            if (ProjectSpecialSettings.IsManagerOfDepartment(empNo, department))
+                return null;
+        }
+
         var assigned = final ? version.FinalEmpNo : version.ManagerEmpNo;
         var label = final ? "终审人" : "研发经理";
 
@@ -96,6 +105,25 @@ public class RemotePermissionService
             return $"本单已指派给 {assigned} 审批，你只能查看";
 
         return null;
+    }
+
+    /// <summary>当前版本立项单上研发工程师的部门（项目特殊化规则按部门匹配研发经理组）。</summary>
+    private async Task<string?> GetEngineerDepartmentAsync(
+        string projectGuid, string versionNo, CancellationToken ct)
+    {
+        var engineer = await _db.RemoteLx.AsNoTracking()
+            .Where(x => x.ProjectGuid == projectGuid.Trim()
+                        && x.VersionNo == versionNo.Trim()
+                        && x.DeleteFlag != "X")
+            .OrderByDescending(x => x.Id)
+            .Select(x => x.EngineerCode)
+            .FirstOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(engineer)) return null;
+
+        return await _db.Employees.AsNoTracking()
+            .Where(x => x.EmpNo == engineer.Trim())
+            .Select(x => x.Department)
+            .FirstOrDefaultAsync(ct);
     }
 
     /// <summary>超级管理员只有固定工号 JcAdmin；普通 admin 角色不放大项目单据权限。</summary>

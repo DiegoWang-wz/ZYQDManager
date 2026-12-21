@@ -10,6 +10,12 @@ public sealed class SirQueryDto
     public string? ReportType { get; set; }
     public string? FilterColumn { get; set; }
     public string? Keyword { get; set; }
+
+    /// <summary>
+    /// 多条件筛选（条件之间 AND）。有值时优先使用；为空时回退到 FilterColumn/Keyword/DateStart/DateEnd 的单条件口径。
+    /// </summary>
+    public List<ListFilterCondition>? Filters { get; set; }
+
     public string? SortLabel { get; set; }
     public bool SortDesc { get; set; } = true;
 }
@@ -22,7 +28,12 @@ public static class SirFilterFields
         ("产品型号", "产品型号"),
         ("产品名称", "产品名称"),
         ("业务员", "业务员"),
+        ("日期", "日期"),
     ];
+
+    /// <summary>该字段是否按日期区间筛（日期取签发日期，没有则退回创建时间）。</summary>
+    public static bool IsDate(string? key)
+        => string.Equals(key, "日期", StringComparison.Ordinal);
 }
 
 public sealed class SirDocumentDto

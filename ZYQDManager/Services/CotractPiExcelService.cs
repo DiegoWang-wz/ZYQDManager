@@ -28,20 +28,22 @@ public class CotractPiExcelService
         var type = string.IsNullOrWhiteSpace(main.Cotract_PI_type)
             ? CotractPiTypes.ResolveTemplateType(main.var6, main.ClientNo)
             : main.Cotract_PI_type.Trim();
-        if (CotractPiTypes.NormalizeClientNo(main.ClientNo) == "10008831")
-            type = "JCK";
-
         _formulaCache.Clear();
         var path = ResolveTemplatePath(type);
         using var wb = new XLWorkbook(path);
         var ws = wb.Worksheet(1);
-        var curr = CotractPiTypes.CurrencySymbol(main.currency_unit);
+        var currencyUnit = string.IsNullOrWhiteSpace(main.currency_unit)
+            ? rows.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.currency_unit))?.currency_unit
+            : main.currency_unit;
+        var curr = CotractPiTypes.CurrencySymbol(currencyUnit);
+        var companyType = type is "JS" or "JCK" ? type : "JC";
+        var company = CotractPiCompanyInfo.For(companyType, currencyUnit);
         var english = type == "JS";
 
         if (english)
-            FillEnglish(ws, main, rows, curr);
+            FillEnglish(ws, main, rows, curr, company);
         else
-            FillChinese(ws, main, rows, curr);
+            FillChinese(ws, main, rows, curr, company);
 
         ApplyInvoiceTitle(ws, english, main.var6);
 
@@ -104,7 +106,9 @@ public class CotractPiExcelService
         throw new FileNotFoundException("未找到 PI 模板，请确认文件在 wwwroot/Templates/" + name);
     }
 
-    private void FillEnglish(IXLWorksheet ws, ZyqdCotractPiModel main, List<ZyqdCotractPiModel> rows, string curr)
+    private void FillEnglish(
+        IXLWorksheet ws, ZyqdCotractPiModel main, List<ZyqdCotractPiModel> rows,
+        string curr, CotractPiCompanyInfo company)
     {
         Set(ws, 4, 1, main.BILL_TO_info1); Set(ws, 4, 10, main.INVOICE_NO);
         Set(ws, 5, 1, main.BILL_TO_info3); SetDate(ws, 5, 10, main.BILL_TO_DATE);
@@ -164,11 +168,13 @@ public class CotractPiExcelService
             Money(ws, 18 + extra, 12, main.Insurance_premium, curr);
         Money(ws, 19 + extra, 12, main.TOTAL, curr);
         WritePaymentBlockEnglish(ws, 20 + extra, 21 + extra, main, curr);
-        Set(ws, 25 + extra, 0, "NOTE: UPON PAYMENT, PLEASE EMAIL A COPY OF THE BANK SLIP or SCREENSHOT TO " + main.email);
+        WriteBankBlockEnglish(ws, extra, company, main.email);
         SetDate(ws, 28 + extra, 11, main.var5);
     }
 
-    private void FillChinese(IXLWorksheet ws, ZyqdCotractPiModel main, List<ZyqdCotractPiModel> rows, string curr)
+    private void FillChinese(
+        IXLWorksheet ws, ZyqdCotractPiModel main, List<ZyqdCotractPiModel> rows,
+        string curr, CotractPiCompanyInfo company)
     {
         Set(ws, 5, 1, main.BILL_TO_info1); Set(ws, 5, 10, main.INVOICE_NO);
         Set(ws, 6, 1, main.BILL_TO_info3); SetDate(ws, 6, 10, main.BILL_TO_DATE);
@@ -228,8 +234,39 @@ public class CotractPiExcelService
             Money(ws, 19 + extra, 12, main.Insurance_premium, curr);
         Money(ws, 20 + extra, 12, main.TOTAL, curr);
         WritePaymentBlockChinese(ws, 21 + extra, 22 + extra, main, curr);
-        Set(ws, 30 + extra, 0, "NOTE: UPON PAYMENT, PLEASE EMAIL A COPY OF THE BANK SLIP OR SCREENSHOT TO " + main.email);
+        WriteBankBlockChinese(ws, extra, company, main.email);
         SetDate(ws, 31 + extra, 11, main.var5);
+    }
+
+    private const string BankFullNameNote = "NOTE: OUR FULL UNABBREVIATED NAME MUST APPEAR IN THE WIRE PAPERWORK.";
+    private const string BankEmailNote = "NOTE: UPON PAYMENT, PLEASE EMAIL A COPY OF THE BANK SLIP OR SCREENSHOT TO ";
+
+    /// <summary>英文模板银行区：与 PI 页面共用同一套公司/币种规则，覆盖模板旧文字。</summary>
+    private static void WriteBankBlockEnglish(
+        IXLWorksheet ws, int extra, CotractPiCompanyInfo company, string? email)
+    {
+        Set(ws, 19 + extra, 0, company.Bank1);
+        Set(ws, 20 + extra, 0, company.Bank2);
+        Set(ws, 21 + extra, 0, company.Bank3);
+        Set(ws, 22 + extra, 0, company.Bank4);
+        Set(ws, 23 + extra, 0, company.Bank5);
+        Set(ws, 24 + extra, 0, company.Bank6);
+        Set(ws, 25 + extra, 0, BankEmailNote + (email ?? ""));
+    }
+
+    /// <summary>中文/JCK 模板银行区：逐行覆盖，账号只按币种取通用规则。</summary>
+    private static void WriteBankBlockChinese(
+        IXLWorksheet ws, int extra, CotractPiCompanyInfo company, string? email)
+    {
+        Set(ws, 22 + extra, 0, company.Bank1);
+        Set(ws, 23 + extra, 0, company.Bank2);
+        Set(ws, 24 + extra, 0, company.Bank3);
+        Set(ws, 25 + extra, 0, company.Bank4);
+        Set(ws, 26 + extra, 0, company.BankAddress);
+        Set(ws, 27 + extra, 0, company.Bank5);
+        Set(ws, 28 + extra, 0, company.Bank6);
+        Set(ws, 29 + extra, 0, BankFullNameNote);
+        Set(ws, 30 + extra, 0, BankEmailNote + (email ?? ""));
     }
 
     /// <summary>
@@ -967,6 +1004,9 @@ public class CotractPiExcelService
     private static void WriteSourcePiRow(
         IXLWorksheet ws, int excelRow, int prototypeExcelRow, string pi)
     {
+        // 插入行可能带着模板/复制过来的合并区，A 列文字会被合并格截断，先清掉。
+        try { ws.Range(excelRow, 1, excelRow, 13).Unmerge(); } catch { }
+
         try
         {
             ws.Range(prototypeExcelRow, 2, prototypeExcelRow, 8)
@@ -978,6 +1018,7 @@ public class CotractPiExcelService
         }
 
         ws.Range(excelRow, 1, excelRow, 13).Clear(XLClearOptions.Contents);
+        try { ws.Range(excelRow, 1, excelRow, 13).Unmerge(); } catch { }
 
         var bottomSource = ws.Cell(prototypeExcelRow, 3);
         var first = ws.Cell(excelRow, 1);
@@ -996,6 +1037,9 @@ public class CotractPiExcelService
             // H/I 之间那条竖线也不要
             target.Style.Border.RightBorder = XLBorderStyleValues.None;
         }
+
+        // A:H 合并给源 PI 号，长单号才能完整显示，内部仍不显示竖线。
+        try { ws.Range(excelRow, 1, excelRow, 8).Merge(); } catch { }
 
         first.Style.NumberFormat.Format = "@";
         first.Value = "PI: " + pi;

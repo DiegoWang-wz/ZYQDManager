@@ -9,6 +9,12 @@ public sealed class CotractPiQueryDto
     public string DocumentType { get; set; } = "客户PI";
     public string FilterColumn { get; set; } = "客户编号";
     public string? Keyword { get; set; }
+
+    /// <summary>
+    /// 多条件筛选（条件之间 AND）。有值时优先使用；为空时回退到 FilterColumn/Keyword/DateStart/DateEnd 的单条件口径。
+    /// </summary>
+    public List<ListFilterCondition>? Filters { get; set; }
+
     public string? ClientNo { get; set; }
     public bool RequireClientNo { get; set; }
     public DateTime? DateStart { get; set; }
@@ -47,21 +53,6 @@ public static class CotractPiTypes
     public static string NormalizeClientNo(string? clientNo)
         => ClientCodeHelper.Expand(clientNo);
 
-    public static bool IsForceJckClient(string? clientNo)
-    {
-        var force = (Opt.ForceJckClientNo ?? "").Trim();
-        return force.Length > 0 && NormalizeClientNo(clientNo) == NormalizeClientNo(force);
-    }
-
-    /// <summary>10008831：强制贸易订单（1300）/ 进出口模板。报关 PI、客户 CI 带对应后缀。</summary>
-    public static string ForceJckOrderType(string? currentOrderType)
-    {
-        const string trade = "贸易订单（1300）";
-        if (IsCustomerCi(currentOrderType)) return ToCustomerCiType(trade);
-        if (IsCustomsPi(currentOrderType)) return ToCustomsPiType(trade);
-        return trade;
-    }
-
     public const string OrderStandard = "标准订单";
     public const string OrderTrade1300 = "贸易订单（1300）";
     public const string OrderTrade1300_2001 = "贸易订单（1300-2001）";
@@ -97,9 +88,6 @@ public static class CotractPiTypes
 
     public static string ResolveTemplateType(string? orderType, string? clientNo)
     {
-        if (IsForceJckClient(clientNo))
-            return "JCK";
-
         var key = BaseOrderType(orderType);
         // 报关 PI：J-star 两类抬头改为捷昌进出口
         if (IsCustomsPi(orderType) && IsJstarFamilyOrder(orderType))
@@ -156,6 +144,36 @@ public static class CotractPiTypes
                 return "请选择同一客户、同一订单类型、同一贸易方式的客户 PI";
         }
         return null;
+    }
+
+    /// <summary>
+    /// 多份客户 PI 生成客户 CI / 报关 PI 时，按整单制作时间（CreateTime）升序排列；
+    /// 时间相同则按录入 Id、发票号、Guid 兜底，保证来源行、来源单号、PO 号顺序一致。
+    /// </summary>
+    public static List<ZyqdCotractPiModel> OrderSourceDocsByCreated(IEnumerable<ZyqdCotractPiModel> rows)
+    {
+        var groups = rows
+            .GroupBy(x => (x.DocumentGuid ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g =>
+            {
+                var list = g.OrderBy(x => x.Id).ToList();
+                var first = list[0];
+                return new
+                {
+                    Rows = list,
+                    Created = list.Min(x => x.CreateTime ?? DateTime.MaxValue),
+                    FirstId = first.Id,
+                    Invoice = (first.INVOICE_NO ?? "").Trim(),
+                    Guid = (first.DocumentGuid ?? "").Trim()
+                };
+            })
+            .OrderBy(x => x.Created)
+            .ThenBy(x => x.FirstId)
+            .ThenBy(x => x.Invoice, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.Guid, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return groups.SelectMany(x => x.Rows).ToList();
     }
 
     public static string DocumentKind(string? orderType)
@@ -501,6 +519,8 @@ public sealed class CotractPiCompanyInfo
     public string Bank4 { get; init; } = "";
     public string Bank5 { get; init; } = "";
     public string Bank6 { get; init; } = "";
+    /// <summary>开户行地址；JS 已在 Bank5 中体现，这里留空避免重复。</summary>
+    public string BankAddress { get; init; } = "";
     public bool ShowTitle4 { get; init; } = true;
 
     public static CotractPiCompanyInfo For(string templateType, string? currencyUnit)
@@ -520,7 +540,8 @@ public sealed class CotractPiCompanyInfo
                 Bank3 = "ADDRESS: 13617 Woodlawn Hills Dr, Cedar Springs, MI 49319",
                 Bank4 = "THE ADVISING BANK: JP Morgan Chase",
                 Bank5 = "ADDRESS: 270 Park Avenue, New York, NY 10017",
-                Bank6 = "NOTE: OUR FULL UNABBREVIATED NAME MUST APPEAR IN THE WIRE PAPERWORK."
+                Bank6 = "NOTE: OUR FULL UNABBREVIATED NAME MUST APPEAR IN THE WIRE PAPERWORK.",
+                BankAddress = ""
             };
         }
 
@@ -537,14 +558,12 @@ public sealed class CotractPiCompanyInfo
                 Bank3 = "ADDRESS: N0. 19, Xintao Road Qixing Street, Xinchang County, Zhejiang, China",
                 Bank4 = "THE ADVISING BANK: BANK OF CHINA XINCHANG SUB-BRANCH",
                 Bank5 = "BANK ACCOUNT: 368870956982",
-                Bank6 = "SWIFT: BKCHCNBJ92D\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0TEL:0575-86041909"
+                Bank6 = "SWIFT: BKCHCNBJ92D\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0TEL:0575-86041909",
+                BankAddress = "ADDRESS: 125 GUSHAN ZHONG ROAD,XINCHANG ZHE JIANG,CHINA"
             };
         }
 
-        var currencyBlank = string.IsNullOrWhiteSpace(currencyUnit);
-        var account = curr == "C$" ? "295046100018800004048"
-            : currencyBlank || curr is "$" or "€" ? "295046100146300002686"
-            : "295046100018010079541";
+        // 银行账号按公司固定，不再随币种切换：JC 走交行绍兴分行账号，JCK 走中行新昌支行账号。
         return new CotractPiCompanyInfo
         {
             Title1 = "浙江捷昌线性驱动科技股份有限公司",
@@ -555,8 +574,9 @@ public sealed class CotractPiCompanyInfo
             Bank2 = "BENEFICIARY: ZHEJIANG JIECANG LINEAR MOTION TECHNOLOGY CO.,LTD",
             Bank3 = "ADDRESS: PROVINCIAL HIGH TECH PARK,XINCHANG COUNTY,ZHEJIANG,CHINA.",
             Bank4 = "THE ADVISING BANK: BANK OF COMMUNICATIONS,SHAOXING BRANCH",
-            Bank5 = $"BANK ACCOUNT: {account}",
-            Bank6 = "SWIFT: COMM CN SH SXG\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0TEL:0575-81166066"
+            Bank5 = "BANK ACCOUNT: 295046100146300002686",
+            Bank6 = "SWIFT: COMM CN SH SXG\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0TEL:0575-81166066",
+            BankAddress = "ADDRESS: 283 RENMIN ROAD(M),SHAOXING,ZHEJIANG,CHINA"
         };
     }
 }

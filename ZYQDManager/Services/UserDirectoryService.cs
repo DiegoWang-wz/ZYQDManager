@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using ZYQDManager.DataModels;
 using ZYQDManager.Utilities;
@@ -188,4 +189,120 @@ public class UserDirectoryService
 
     private static string ReadString(DbDataReader reader, int index)
         => reader.IsDBNull(index) ? "" : (reader.GetValue(index)?.ToString() ?? "").Trim();
+
+    /// <summary>
+    /// 单条回写本地员工快照表 T_ZYQD_Employee（姓名 / 部门 / 岗位）。
+    /// 角色真源是 CommonApi.dbo.CentralUsers.SystemPermissions[ZYQDManager].Role，
+    /// 这张表只是同服务器上的映射快照，注册、改角色时必须一起写，否则业务列表 join 出来还是旧岗位。
+    /// 传空值时保留原值，不清空已有档案。
+    /// </summary>
+    public async Task UpsertEmployeeAsync(
+        string? empNo, string? name, string? department, string? role,
+        bool isActive = true, CancellationToken ct = default)
+    {
+        var key = Normalize(empNo);
+        if (key.Length == 0) return;
+
+        try
+        {
+            await _db.Database.ExecuteSqlRawAsync(
+                UpsertEmployeeSql,
+                new object[]
+                {
+                    new SqlParameter("@empNo", key),
+                    new SqlParameter("@name", Nullable(name)),
+                    new SqlParameter("@department", Nullable(department)),
+                    new SqlParameter("@role", Nullable(role)),
+                    new SqlParameter("@isActive", isActive)
+                },
+                ct);
+
+            Cache.TryRemove(key, out _);
+        }
+        catch (Exception ex)
+        {
+            // 快照写失败不影响主流程（账号中心已经写入成功）
+            _logger.LogError(ex, "回写 T_ZYQD_Employee 失败，empNo={EmpNo}", key);
+        }
+    }
+
+    /// <summary>
+    /// 全量对齐：把 CommonApi.dbo.CentralUsers 里已开通 ZYQDManager 的账号，
+    /// 按角色 / 姓名 / 部门刷新到 T_ZYQD_Employee。启动时跑一次，补掉漏同步的人。
+    /// </summary>
+    public async Task<int> SyncEmployeesFromCentralAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var affected = await _db.Database.ExecuteSqlRawAsync(SyncEmployeesSql, ct);
+            Cache.Clear();
+            _logger.LogInformation("T_ZYQD_Employee 快照同步完成，影响行数={Rows}", affected);
+            return affected;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "T_ZYQD_Employee 全量同步失败");
+            return 0;
+        }
+    }
+
+    private static object Nullable(string? value)
+        => string.IsNullOrWhiteSpace(value) ? DBNull.Value : value.Trim();
+
+    private const string UpsertEmployeeSql = """
+        MERGE dbo.T_ZYQD_Employee AS t
+        USING (SELECT @empNo AS EmpNo) AS s
+            ON t.EmpNo = s.EmpNo
+        WHEN MATCHED THEN UPDATE SET
+            EmpName = COALESCE(@name, t.EmpName),
+            Department = COALESCE(@department, t.Department),
+            Position = COALESCE(@role, t.Position),
+            IsActive = @isActive,
+            LastSyncTime = SYSUTCDATETIME()
+        WHEN NOT MATCHED THEN INSERT (EmpNo, EmpName, Department, Position, IsActive, LastSyncTime)
+            VALUES (@empNo, @name, @department, @role, @isActive, SYSUTCDATETIME());
+        """;
+
+    private const string SyncEmployeesSql = """
+        MERGE dbo.T_ZYQD_Employee AS t
+        USING (
+            SELECT u.EmpNo,
+                   NULLIF(LTRIM(RTRIM(u.DisplayName)), N'') AS EmpName,
+                   NULLIF(JSON_VALUE(info.value, '$.department'), N'') AS Department,
+                   NULLIF(JSON_VALUE(perm.value, '$.Role'), N'') AS Position,
+                   CASE WHEN ISNULL(u.IsActive, 1) = 0 THEN 0
+                        WHEN LOWER(ISNULL(JSON_VALUE(perm.value, '$.Enabled'), 'true')) = 'false' THEN 0
+                        ELSE 1 END AS IsActive
+            FROM CommonApi.dbo.CentralUsers AS u
+            OUTER APPLY (
+                SELECT TOP (1) j.[value]
+                FROM OPENJSON(u.SystemPermissions) AS j
+                WHERE j.[key] COLLATE Chinese_PRC_CI_AS = 'ZYQDManager'
+            ) AS perm
+            OUTER APPLY (
+                SELECT TOP (1) j.[value]
+                FROM OPENJSON(u.UserInformation) AS j
+                WHERE j.[key] COLLATE Chinese_PRC_CI_AS = 'ZYQDManager'
+            ) AS info
+            WHERE EXISTS (
+                SELECT 1
+                FROM OPENJSON(u.SystemPermissions) AS j
+                WHERE j.[key] COLLATE Chinese_PRC_CI_AS = 'ZYQDManager'
+            )
+        ) AS s
+            ON t.EmpNo = s.EmpNo
+        WHEN MATCHED AND (
+                ISNULL(t.EmpName, N'') <> ISNULL(s.EmpName, N'')
+                OR ISNULL(t.Department, N'') <> ISNULL(s.Department, N'')
+                OR ISNULL(t.Position, N'') <> ISNULL(s.Position, N'')
+                OR t.IsActive <> s.IsActive)
+            THEN UPDATE SET
+                EmpName = COALESCE(s.EmpName, t.EmpName),
+                Department = COALESCE(s.Department, t.Department),
+                Position = COALESCE(s.Position, t.Position),
+                IsActive = s.IsActive,
+                LastSyncTime = SYSUTCDATETIME()
+        WHEN NOT MATCHED BY TARGET THEN INSERT (EmpNo, EmpName, Department, Position, IsActive, LastSyncTime)
+            VALUES (s.EmpNo, s.EmpName, s.Department, s.Position, s.IsActive, SYSUTCDATETIME());
+        """;
 }

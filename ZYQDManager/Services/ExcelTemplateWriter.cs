@@ -68,6 +68,20 @@ public static class ExcelTemplateWriter
         IReadOnlyDictionary<string, string?>? appends,
         IReadOnlyDictionary<string, string?>? candidates,
         out byte[] bytes)
+        => TryFill(templatePath, cells, checks, appends, candidates, null, out bytes);
+
+    /// <summary>
+    /// 相比上一个重载多一个 <paramref name="rowHeights"/>：模板里写死行高的行，
+    /// 候选变多时按行号把高度撑开，避免文字被裁掉或叠在一起。
+    /// </summary>
+    public static bool TryFill(
+        string? templatePath,
+        IReadOnlyDictionary<string, string?> cells,
+        IReadOnlyDictionary<string, string?>? checks,
+        IReadOnlyDictionary<string, string?>? appends,
+        IReadOnlyDictionary<string, string?>? candidates,
+        IReadOnlyDictionary<int, double>? rowHeights,
+        out byte[] bytes)
     {
         bytes = [];
         LastError = null;
@@ -142,6 +156,7 @@ public static class ExcelTemplateWriter
                 writer.Write(reference, MergeAppend(writer.Read(reference), text.Trim()));
             }
 
+            ApplyRowHeights(sheet, rowHeights);
             FitToOnePageWidth(sheet);
 
             var patched = new Dictionary<string, XDocument>(StringComparer.OrdinalIgnoreCase)
@@ -418,6 +433,29 @@ public static class ExcelTemplateWriter
         pageSetup.SetAttributeValue("fitToWidth", "1");
         pageSetup.SetAttributeValue("fitToHeight", "0");
         pageSetup.Attribute("scale")?.Remove();
+    }
+
+    /// <summary>按行号抬高模板里写死的行高；只在现有高度不够时才改，不压缩原版式。</summary>
+    private static void ApplyRowHeights(XDocument sheet, IReadOnlyDictionary<int, double>? rowHeights)
+    {
+        if (rowHeights is null || rowHeights.Count == 0) return;
+
+        var sheetData = sheet.Root?.Element(Ns + "sheetData");
+        if (sheetData is null) return;
+
+        foreach (var (rowIndex, height) in rowHeights)
+        {
+            if (height <= 0) continue;
+            var row = sheetData.Elements(Ns + "row")
+                .FirstOrDefault(r => (int?)r.Attribute("r") == rowIndex);
+            if (row is null) continue;
+
+            var current = (double?)row.Attribute("ht") ?? 0;
+            if (current >= height) continue;
+
+            row.SetAttributeValue("ht", height.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            row.SetAttributeValue("customHeight", "1");
+        }
     }
 
     // ==================== 填空：写到模板的下划线上 ====================

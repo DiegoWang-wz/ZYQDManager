@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using ZYQDManager.DataModels;
+using ZYQDManager.Utilities;
 
 namespace ZYQDManager.DataDtos;
 
@@ -57,6 +58,7 @@ public static class MotorDocKeys
     public const string Certification = "certification";
     public const string SpecialFunction = "specialFunction";
     public const string OtherRequirement = "otherRequirement";
+    public const string CustomizableFunctions = "customizableFunctions";
     public const string Warranty = "warranty";
 
     public const string Esd = "esd";
@@ -365,4 +367,109 @@ public class MotorFlowRecord
 
     /// <summary>完成情况的中文文案。</summary>
     public string StateText => Done ? "已完成" : "未完成";
+}
+
+/// <summary>
+/// 规格书 / 承认书提交审批前的必填校验。
+/// 范围：一、二节参数逐项必填，第四节两张图必传，第六节包装每行「尺寸 / 材质 / 数量」必填；
+/// 三（选配配件）、五（产品附件）、七（操作说明）以及 ⑨ 自定义功能不强制。
+/// 电池相关的行只在产品带电池时才要求（输入电源勾了锂电池，或 内置锂电 = 是）。
+/// 返回的标签按页面顺序排列，直接拼进提示里。
+/// </summary>
+public static class MotorDocRequired
+{
+    public static List<string> Missing(MotorDocExtra extra)
+    {
+        var fields = extra.Fields ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var missing = new List<string>();
+
+        string Get(string key) => fields.TryGetValue(key, out var v) ? (v ?? "").Trim() : "";
+        bool HasAny(params string[] keys) => keys.Any(k => Get(k).Length > 0);
+        void Need(string label, params string[] keys)
+        {
+            if (!HasAny(keys)) missing.Add(label);
+        }
+
+        var builtInBattery = MotorProjectOptions.Same(Get(MotorDocKeys.InternalBattery), MotorProjectOptions.YesNo[0]);
+        var hasBattery = builtInBattery
+                         || Get(MotorDocKeys.PowerSupply).Contains("Li-onBattery", StringComparison.OrdinalIgnoreCase);
+
+        // ===== 一、产品功性能要求及参数规格表 =====
+        Need("输入电压", MotorDocKeys.InputVoltage, MotorDocKeys.InputVoltage + "Other");
+        Need("额定扭矩", MotorDocKeys.RatedTorque);
+        Need("运行速度", MotorDocKeys.Speed);
+        Need("额定功率", MotorDocKeys.RatedPower);
+        Need("运行噪音", MotorDocKeys.Noise);
+        Need("遥控频率", MotorDocKeys.RadioFrequency);
+        Need("遥控协议", MotorDocKeys.Protocol);
+        Need("遥控技术", MotorDocKeys.RadioMode);
+        Need("RF信号距离", MotorDocKeys.RfDistance);
+        Need("智能模块", MotorDocKeys.SmartModule);
+        Need("功能", MotorDocKeys.Function, "functionOther");
+        Need("输入电源", MotorDocKeys.PowerSupply);
+        Need("内置锂电", MotorDocKeys.InternalBattery);
+        if (builtInBattery)
+        {
+            Need("内置锂电节数", "batteryCells");
+            Need("内置锂电容量", "batteryMah");
+        }
+        if (hasBattery)
+        {
+            Need("电池续航性能", MotorDocKeys.BatteryEndurance);
+            Need("电池类型", MotorDocKeys.BatteryType, "batteryTypeOther");
+            Need("电池额定容量", MotorDocKeys.BatteryCapacity);
+            Need("电池续航测试负载", "batteryTestLoad");
+            Need("电池续航测试工作制", "batteryTestDuty");
+            Need("电池续航测试运行高度", "batteryTestHeight");
+            Need("电池续航测试可充电次数", "batteryTestCycles");
+        }
+        Need("充电方式", MotorDocKeys.RechargePort);
+        Need("兼容QC协议快充", MotorDocKeys.FastCharge);
+        Need("行程头", MotorDocKeys.MotorHead);
+        Need("输出轴", MotorDocKeys.Shaft);
+        Need("线材型号", MotorDocKeys.Cord);
+        Need("线材认证", MotorDocKeys.CordCertified);
+        Need("线材颜色", MotorDocKeys.CordColor, "cordColorOther");
+        Need("线材类型", MotorDocKeys.CordType, "cordTypeOther");
+        Need("线材是否带插头", MotorDocKeys.CordPlug, "cordPlugOther");
+        Need("线材长度", MotorDocKeys.CordLength, "cordLengthOther");
+        Need("外管直径", "tubeDiameter");
+        Need("外管颜色", "tubeColor");
+        Need("外管长度限制", "tubeLengthLimit");
+        Need("长度", MotorDocKeys.MotorLength);
+        Need("产品重量", MotorDocKeys.MotorWeight);
+        Need("持续运行时间", MotorDocKeys.ProtectionTime);
+        Need("产品应用场合", MotorDocKeys.Applications);
+        Need("丝印或镭雕图纸", MotorDocKeys.SurfacePrint);
+        Need("认证要求", MotorDocKeys.Certification, "certificationOther");
+        Need("质保期限", MotorDocKeys.Warranty);
+        Need("产品特殊功能", MotorDocKeys.SpecialFunction);
+        Need("客户特殊要求", MotorDocKeys.OtherRequirement);
+
+        // ===== 二、产品使用工况 =====
+        Need("使用环境", MotorDocKeys.UsageEnv, "usageOther");
+        Need("IP等级", MotorDocKeys.IpDegree, "ipOther");
+        Need("工作温度", MotorDocKeys.WorkingTemp);
+        Need("静电防护等级", MotorDocKeys.Esd);
+        Need("客户配套件", MotorDocKeys.CustomerParts);
+        Need("客户组装接口尺寸", MotorDocKeys.InterfaceDim);
+        Need("客户使用载荷", MotorDocKeys.CustomerLoad);
+
+        // ===== 四、产品尺寸图 =====
+        Need("外形尺寸图", MotorDocKeys.OverallDrawing);
+        Need("电控系统图", MotorDocKeys.ControlDiagram);
+
+        // ===== 六、包装：每行尺寸 / 材质 / 内含数量 =====
+        foreach (var row in extra.Packages ?? new List<MotorPackageRow>())
+        {
+            var name = string.IsNullOrWhiteSpace(row.Name) ? "包装" : row.Name!.Trim();
+            var parts = new List<string>();
+            if (string.IsNullOrWhiteSpace(row.Size)) parts.Add("尺寸");
+            if (string.IsNullOrWhiteSpace(row.Material)) parts.Add("材质");
+            if (string.IsNullOrWhiteSpace(row.Qty)) parts.Add("数量");
+            if (parts.Count > 0) missing.Add($"{name}（{string.Join(" / ", parts)}）");
+        }
+
+        return missing;
+    }
 }

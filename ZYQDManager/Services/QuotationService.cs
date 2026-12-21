@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ZYQDManager.DataDtos;
 using ZYQDManager.DataModels;
 using ZYQDManager.DataModels.Quotation;
+using ZYQDManager.Utilities;
 
 namespace ZYQDManager.Services;
 
@@ -16,8 +17,14 @@ public class QuotationService
         _base = quotationBase;
     }
 
+    /// <summary>
+    /// 报价单分页查询。
+    /// 可视范围：业务员只看自己做的（personId = 本人），研发经理等其它角色看全部，
+    /// 规则集中在 <see cref="ProjectSpecialSettings.QuotationOwnerOnly"/>。
+    /// </summary>
     public async Task<(List<QuotationListItemDto> Rows, int Total)> QueryPageAsync(
-        QuotationQueryDto query, int skip, int take, CancellationToken ct = default)
+        QuotationQueryDto query, int skip, int take, CancellationToken ct = default,
+        string? empNo = null, string? role = null)
     {
         if (take <= 0) take = 20;
         if (skip < 0) skip = 0;
@@ -25,18 +32,29 @@ public class QuotationService
         IQueryable<ZyqdQuotationMainModel> q = _db.QuotationMains.AsNoTracking()
             .Where(x => x.deleteSigh != "X");
 
-        var kw = (query.Keyword ?? "").Trim();
-        if (kw.Length > 0)
+        if (ProjectSpecialSettings.QuotationOwnerOnly(role))
         {
-            var col = (query.FilterColumn ?? "Quota_No").Trim();
-            q = col switch
+            var me = (empNo ?? "").Trim();
+            q = me.Length == 0
+                ? q.Where(x => false)
+                : q.Where(x => x.personId == me);
+        }
+
+        // 多条件：逐条 AND 叠加；没有多条件时回退到老的单一条件口径
+        if (query.Filters is { Count: > 0 })
+        {
+            foreach (var f in query.Filters)
             {
-                "ClientCode" => q.Where(x => x.ClientCode != null && x.ClientCode.Contains(kw)),
-                "ClientName" => q.Where(x => x.ClientName != null && x.ClientName.Contains(kw)),
-                "Attn" => q.Where(x => x.Attn != null && x.Attn.Contains(kw)),
-                "personId" => q.Where(x => x.personId != null && x.personId.Contains(kw)),
-                _ => q.Where(x => x.Quota_No != null && x.Quota_No.Contains(kw)),
-            };
+                var kw = (f.Keyword ?? "").Trim();
+                if (kw.Length == 0) continue;
+                q = ApplyKeyword(q, f.Column, kw);
+            }
+        }
+        else
+        {
+            var kw = (query.Keyword ?? "").Trim();
+            if (kw.Length > 0)
+                q = ApplyKeyword(q, query.FilterColumn, kw);
         }
 
         if (query.DateStart is { } ds)
@@ -77,6 +95,21 @@ public class QuotationService
             .ToListAsync(ct);
 
         return (rows, total);
+    }
+
+    /// <summary>单个筛选条件：按字段做关键字包含。</summary>
+    private static IQueryable<ZyqdQuotationMainModel> ApplyKeyword(
+        IQueryable<ZyqdQuotationMainModel> q, string? filterColumn, string kw)
+    {
+        var col = (filterColumn ?? "Quota_No").Trim();
+        return col switch
+        {
+            "ClientCode" => q.Where(x => x.ClientCode != null && x.ClientCode.Contains(kw)),
+            "ClientName" => q.Where(x => x.ClientName != null && x.ClientName.Contains(kw)),
+            "Attn" => q.Where(x => x.Attn != null && x.Attn.Contains(kw)),
+            "personId" => q.Where(x => x.personId != null && x.personId.Contains(kw)),
+            _ => q.Where(x => x.Quota_No != null && x.Quota_No.Contains(kw)),
+        };
     }
 
     public async Task<QuotationDocumentDto?> GetAsync(string? guid, CancellationToken ct = default)
@@ -149,8 +182,6 @@ public class QuotationService
         main.Quota_No = quotaNo;
 
         empNo = (empNo ?? "").Trim();
-        if (empNo.Length > 0)
-            main.personId = empNo;
 
         if (string.IsNullOrWhiteSpace(main.currencyUnit))
             main.currencyUnit = "$";
@@ -189,6 +220,18 @@ public class QuotationService
             }
 
             CopyMain(main, row);
+
+            // 归属（列表里的「创建人」）只在新建时落：新建 / 复制归当前登录人，
+            // 之后被别人打开编辑不改写 —— 否则业务员会从自己的报价列表里丢掉这张单。
+            if (isCreate)
+            {
+                if (empNo.Length > 0) row.personId = empNo;
+            }
+            else if (string.IsNullOrWhiteSpace(row.personId) && empNo.Length > 0)
+            {
+                row.personId = empNo;
+            }
+
             if (isCreate && row.createTime is null)
                 row.createTime = DateTime.Now;
             if (row.deleteSigh != "X")

@@ -140,6 +140,74 @@ public static class DbSchema
             logger.LogError(ex, "Ensure T_ZYQD_Quotation_main/detail failed");
         }
 
+        // 内销合同：抬头 + 明细两张表。明细金额是界面算完后落库的结果，不在这里做约束。
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                IF OBJECT_ID(N'dbo.T_ZYQD_Cotract_Domestic', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.T_ZYQD_Cotract_Domestic (
+                        Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [Guid] NVARCHAR(64) NULL,
+                        ContractNo NVARCHAR(100) NULL,
+                        ClientNo NVARCHAR(50) NULL,
+                        ClientName NVARCHAR(200) NULL,
+                        ClientAddress NVARCHAR(500) NULL,
+                        ClientTel NVARCHAR(100) NULL,
+                        ClientContact NVARCHAR(100) NULL,
+                        SignPerson NVARCHAR(100) NULL,
+                        PerformancePlace NVARCHAR(100) NULL,
+                        SignDate NVARCHAR(20) NULL,
+                        PaymentTerm NVARCHAR(500) NULL,
+                        DeliveryTerm NVARCHAR(200) NULL,
+                        TotalInclTax FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Incl DEFAULT 0,
+                        TotalExclTax FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Excl DEFAULT 0,
+                        TotalTax FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Tax DEFAULT 0,
+                        Remark NVARCHAR(MAX) NULL,
+                        Status NVARCHAR(20) NULL,
+                        Person NVARCHAR(20) NULL,
+                        CreateTime DATETIME2 NULL,
+                        UpdateTime DATETIME2 NULL,
+                        CreatePerson NVARCHAR(50) NULL,
+                        UpdatePerson NVARCHAR(50) NULL,
+                        deleteSigh NVARCHAR(1) NULL,
+                        deleteTime DATETIME2 NULL,
+                        deletePerson NVARCHAR(50) NULL
+                    );
+                    CREATE INDEX IX_T_ZYQD_Cotract_Domestic_Guid ON dbo.T_ZYQD_Cotract_Domestic([Guid]);
+                    CREATE INDEX IX_T_ZYQD_Cotract_Domestic_No ON dbo.T_ZYQD_Cotract_Domestic(ContractNo);
+                    CREATE INDEX IX_T_ZYQD_Cotract_Domestic_CreateTime ON dbo.T_ZYQD_Cotract_Domestic(CreateTime);
+                END
+
+                IF OBJECT_ID(N'dbo.T_ZYQD_Cotract_Domestic_Item', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.T_ZYQD_Cotract_Domestic_Item (
+                        Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [Guid] NVARCHAR(64) NULL,
+                        SortOrder INT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Item_Sort DEFAULT 0,
+                        MaterialNo NVARCHAR(100) NULL,
+                        MaterialName NVARCHAR(300) NULL,
+                        ClientModel NVARCHAR(200) NULL,
+                        Model NVARCHAR(200) NULL,
+                        Unit NVARCHAR(20) NULL,
+                        Qty FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Item_Qty DEFAULT 0,
+                        PriceInclTax FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Item_PIncl DEFAULT 0,
+                        AmountInclTax FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Item_AIncl DEFAULT 0,
+                        PriceExclTax FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Item_PExcl DEFAULT 0,
+                        AmountExclTax FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Item_AExcl DEFAULT 0,
+                        TaxRate FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Item_Rate DEFAULT 0,
+                        TaxAmount FLOAT NOT NULL CONSTRAINT DF_T_ZYQD_Cotract_Domestic_Item_Tax DEFAULT 0,
+                        Remark NVARCHAR(MAX) NULL
+                    );
+                    CREATE INDEX IX_T_ZYQD_Cotract_Domestic_Item_Guid ON dbo.T_ZYQD_Cotract_Domestic_Item([Guid]);
+                END
+                """, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Ensure T_ZYQD_Cotract_Domestic/Item failed");
+        }
+
         try
         {
             await EnsureMotorNodeAsync(db, ct);

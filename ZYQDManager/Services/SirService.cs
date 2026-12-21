@@ -86,8 +86,12 @@ public class SirService
             main.product_type = productType;
         }
 
+        // 老系统保存的明细没有写 Report_type（空串），按编号仍可对应当前报告类型，
+        // 一并读出来，否则这批历史记录打开/导出时明细全是空白。
         var dbDetails = await _db.SirDetails.AsNoTracking()
-            .Where(x => x.main_guid == guid && x.Report_type == reportType && x.deleteSigh != "X")
+            .Where(x => x.main_guid == guid
+                        && (x.Report_type == reportType || x.Report_type == null || x.Report_type == "")
+                        && x.deleteSigh != "X")
             .ToListAsync(ct);
         if (dbDetails.Count > 0)
             dbDetails = DedupeAndSortDetails(dbDetails);
@@ -168,8 +172,11 @@ public class SirService
         }
 
         // 明细按 Id / 序号合并实测结果，不整表删插，也不改模板文案列
+        // 与读取一致：把 Report_type 为空的老明细也纳入，保存时顺带补上类型，避免重复插行。
         var oldDetails = await _db.SirDetails
-            .Where(x => x.main_guid == guid && x.Report_type == reportType && x.deleteSigh != "X")
+            .Where(x => x.main_guid == guid
+                        && (x.Report_type == reportType || x.Report_type == null || x.Report_type == "")
+                        && x.deleteSigh != "X")
             .ToListAsync(ct);
         MergeDetails(oldDetails, guid, reportType, doc.Details ?? []);
 
@@ -438,6 +445,18 @@ public class SirService
     {
         q = q.Where(x => x.deleteSigh != "X");
 
+        var reportType = (query.ReportType ?? "").Trim();
+        if (reportType.Length > 0 && reportType != "全部")
+            q = q.Where(x => x.Report_type == reportType);
+
+        // 多条件：逐条 AND 叠加；没有多条件时回退到老的单一条件口径
+        if (query.Filters is { Count: > 0 })
+        {
+            foreach (var f in query.Filters)
+                q = ApplyOneCondition(q, f.Column, (f.Keyword ?? "").Trim(), f.DateStart, f.DateEnd);
+            return q;
+        }
+
         if (query.DateStart is { } ds)
         {
             var start = ds.Date;
@@ -450,15 +469,38 @@ public class SirService
             q = q.Where(x => x.IssuanceDate < end || (x.createTime != null && x.createTime < end));
         }
 
-        var reportType = (query.ReportType ?? "").Trim();
-        if (reportType.Length > 0 && reportType != "全部")
-            q = q.Where(x => x.Report_type == reportType);
-
         var kw = (query.Keyword ?? "").Trim();
         if (kw.Length == 0)
             return q;
 
-        return (query.FilterColumn ?? "客户") switch
+        return ApplyOneCondition(q, query.FilterColumn, kw, null, null);
+    }
+
+    /// <summary>单个筛选条件：日期按签发日期（无则创建时间）区间，其余按关键字包含。</summary>
+    private static IQueryable<ZyqdSirMainModel> ApplyOneCondition(
+        IQueryable<ZyqdSirMainModel> q, string? column, string kw, DateTime? dateStart, DateTime? dateEnd)
+    {
+        if (SirFilterFields.IsDate(column))
+        {
+            if (dateStart is { } ds)
+            {
+                var start = ds.Date;
+                q = q.Where(x => x.IssuanceDate >= start || (x.createTime != null && x.createTime >= start));
+            }
+
+            if (dateEnd is { } de)
+            {
+                var end = de.Date.AddDays(1);
+                q = q.Where(x => x.IssuanceDate < end || (x.createTime != null && x.createTime < end));
+            }
+
+            return q;
+        }
+
+        if (kw.Length == 0)
+            return q;
+
+        return column switch
         {
             "产品型号" => q.Where(x => x.Product_partNo != null && x.Product_partNo.Contains(kw)),
             "产品名称" => q.Where(x => x.ProductName != null && x.ProductName.Contains(kw)),

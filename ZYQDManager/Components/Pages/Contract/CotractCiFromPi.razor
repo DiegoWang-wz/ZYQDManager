@@ -14,7 +14,8 @@
                 <MudDatePicker @bind-Date="_dateStart"
                                Label="开始"
                                DateFormat="yyyy-MM-dd"
-                               Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
+                               TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                               Culture="@ChineseMudLocalizer.DateCulture"
                                Variant="Variant.Outlined"
                                Margin="Margin.Dense"
                                Editable="true"
@@ -23,7 +24,8 @@
                 <MudDatePicker @bind-Date="_dateEnd"
                                Label="结束"
                                DateFormat="yyyy-MM-dd"
-                               Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
+                               TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                               Culture="@ChineseMudLocalizer.DateCulture"
                                Variant="Variant.Outlined"
                                Margin="Margin.Dense"
                                Editable="true"
@@ -330,9 +332,7 @@
             cancelText: "返回");
         if (ok != true) return;
 
-        var guids = string.Join(",", _selected
-            .OrderBy(x => x.INVOICE_NO)
-            .ThenBy(x => x.DocumentGuid)
+        var guids = string.Join(",", CotractPiTypes.OrderSourceDocsByCreated(_selected)
             .Select(x => (x.DocumentGuid ?? "").Trim())
             .Where(x => x.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase));

@@ -1,0 +1,771 @@
+@page "/contract-nx"
+@rendermode InteractiveServer
+@inject DomesticContractService Domestic
+@inject CentralAuthService Auth
+@inject CentralUserInformationService UserInfo
+@inject LastListReturnService LastListReturn
+
+<PageTitle>内销合同列表</PageTitle>
+
+<div class="dnc-page">
+    <MudPaper Class="pa-3" Outlined="true">
+        <div class="dnc-toolbar">
+            @* 加号放进条件下拉：选中哪个字段，就追加一个以该字段名为 label 的筛选框 *@
+            <MudSelect T="string"
+                       @key="_conditionAddTick"
+                       Value="_pendingColumn"
+                       ValueChanged="OnAddCondition"
+                       Label="＋ 添加条件"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Class="dnc-filter-select">
+                @foreach (var field in DomesticContractFilterFields.All)
+                {
+                    <MudSelectItem Value="@field.Label" Disabled="@IsColumnUsed(field.Label)">@field.Label</MudSelectItem>
+                }
+            </MudSelect>
+            @foreach (var cond in _conditions)
+            {
+                if (DomesticContractFilterFields.IsDateFilter(cond.Column))
+                {
+                    <div class="dnc-filter-date-group" @key="cond">
+                        <MudDatePicker @bind-Date="cond.DateStart"
+                                       Label="@($"{cond.Column}起")"
+                                       DateFormat="yyyy-MM-dd"
+                                       TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                       Culture="@ChineseMudLocalizer.DateCulture"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Editable="true"
+                                       Clearable="true"
+                                       Class="dnc-filter-date"/>
+                        <MudDatePicker @bind-Date="cond.DateEnd"
+                                       Label="@($"{cond.Column}止")"
+                                       DateFormat="yyyy-MM-dd"
+                                       TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                       Culture="@ChineseMudLocalizer.DateCulture"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Editable="true"
+                                       Clearable="true"
+                                       Class="dnc-filter-date"/>
+                        @if (_conditions.Count > 1)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                           Size="Size.Small"
+                                           Class="dnc-filter-op"
+                                           OnClick="() => RemoveCondition(cond)"
+                                           Disabled="_busy"/>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <MudTextField @bind-Value="cond.Keyword"
+                                  @key="cond"
+                                  Label="@cond.Column"
+                                  Placeholder="查询内容"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Immediate="true"
+                                  Class="dnc-filter-input"
+                                  OnKeyUp="OnKeyUp"
+                                  Adornment="@(_conditions.Count > 1 ? Adornment.End : Adornment.None)"
+                                  AdornmentIcon="@Icons.Material.Filled.Close"
+                                  OnAdornmentClick="() => RemoveCondition(cond)"/>
+                }
+            }
+            <div class="dnc-filter-buttons">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="SearchAsync" Disabled="_busy">搜索</MudButton>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearAsync" Disabled="_busy">清空</MudButton>
+            </div>
+            <div class="dnc-toolbar-spacer"></div>
+            <div class="dnc-actions">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="/contract-nx/new" Target="_blank">新建</MudButton>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Deselect" OnClick="ClearSelection" Disabled="_selected.Count == 0">取消选择</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteSelectedAsync" Disabled="_selected.Count == 0 || _busy">删除</MudButton>
+            </div>
+        </div>
+    </MudPaper>
+
+    <MudPaper Class="dnc-table-wrap pa-0" Outlined="true">
+        @if (_ready)
+        {
+            <MudTable @ref="_table"
+                      T="ZyqdDomesticContractModel"
+                      ServerData="LoadServerData"
+                      @bind-CurrentPage="_currentPage"
+                      RowsPerPage="@_rowsPerPage"
+                      Dense="true"
+                      Hover="true"
+                      Striped="true"
+                      Bordered="true"
+                      Loading="_busy"
+                      MultiSelection="true"
+                      SelectOnRowClick="false"
+                      @bind-SelectedItems="_selected"
+                      Breakpoint="Breakpoint.None"
+                      FixedHeader="true"
+                      OnRowClick="OnRowClick"
+                      Class="dnc-table">
+                <HeaderContent>
+                    <MudTh Class="dnc-no-cell">序号</MudTh>
+                    <MudTh Class="dnc-contract-cell"><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="ContractNo">合同编号</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="ClientNo">客户编号</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="ClientName">客户名称</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="ClientContact">需方代表</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="TotalInclTax">价税合计</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="SignDate">签订日期</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="UpdatePerson">修改人</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="UpdateTime">修改时间</MudTableSortLabel></MudTh>
+                    <MudTh Class="dnc-creator-cell"><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="CreatePerson">创建人</MudTableSortLabel></MudTh>
+                    <MudTh Class="dnc-createtime-cell"><MudTableSortLabel T="ZyqdDomesticContractModel" SortLabel="CreateTime" InitialDirection="SortDirection.Descending">创建时间</MudTableSortLabel></MudTh>
+                    <MudTh Class="dnc-ops-cell">操作</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd Class="dnc-no-cell">@RowNo(context)</MudTd>
+                    <MudTd Class="dnc-contract-cell">
+                        <MudTooltip Text="@context.ContractNo" Arrow="true">
+                            <div class="dnc-ellipsis">@Dash(context.ContractNo)</div>
+                        </MudTooltip>
+                    </MudTd>
+                    <MudTd>@Dash(context.ClientNo)</MudTd>
+                    <MudTd>@Dash(context.ClientName)</MudTd>
+                    <MudTd>@Dash(context.ClientContact)</MudTd>
+                    <MudTd Class="dnc-amount-cell">@FormatAmount(context.TotalInclTax)</MudTd>
+                    <MudTd>@Dash(context.SignDate)</MudTd>
+                    <MudTd>@Dash(context.UpdatePerson)</MudTd>
+                    <MudTd>@DateDisplay.Format(context.UpdateTime, "-")</MudTd>
+                    <MudTd Class="dnc-creator-cell">@Dash(context.CreatePerson)</MudTd>
+                    <MudTd Class="dnc-createtime-cell">@DateDisplay.Format(context.CreateTime, "-")</MudTd>
+                    <MudTd Class="dnc-ops-cell">
+                        <div class="dnc-ops-grid">
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Edit"
+                                       Class="dnc-ops-btn"
+                                       Href="@EditHref(context)"
+                                       Target="_blank">编辑</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Info"
+                                       StartIcon="@Icons.Material.Filled.ContentCopy"
+                                       Class="dnc-ops-btn"
+                                       Disabled="_busy"
+                                       OnClick="@(() => CopyAsync(context))">复制</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.Delete"
+                                       Class="dnc-ops-btn"
+                                       Disabled="_busy"
+                                       OnClick="@(() => DeleteAsync(context))">删除</MudButton>
+                        </div>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText Class="pa-4">@EmptyText</MudText>
+                </NoRecordsContent>
+                <PagerContent>
+                    <MudTablePager PageSizeOptions="new int[] { 20, 50, 100 }"
+                                   RowsPerPageString="每页行数："
+                                   InfoFormat="显示第 {first_item} 到第 {last_item} 条，共 {all_items} 条"/>
+                </PagerContent>
+            </MudTable>
+        }
+    </MudPaper>
+</div>
+
+<style>
+    .dnc-page {
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        gap: 12px;
+    }
+
+    .dnc-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-width: 0;
+    }
+    .dnc-toolbar > * { flex: 0 0 auto; }
+    .dnc-toolbar .dnc-toolbar-spacer { flex: 1 1 0; min-width: 0; }
+    .dnc-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .dnc-actions > * { flex: 0 0 auto; }
+    .dnc-filter-select, .dnc-filter-input, .dnc-filter-date {
+        width: 180px;
+        min-width: 180px;
+    }
+    .dnc-filter-buttons {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        width: 180px;
+        min-width: 180px;
+        flex: 0 0 180px;
+    }
+    .dnc-filter-buttons > * { flex: 1 1 0; min-width: 0; }
+    .dnc-filter-date-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .dnc-filter-date .mud-input-control,
+    .dnc-filter-date .mud-input { min-width: 0; }
+    .dnc-filter-date input { min-width: 7.5em; white-space: nowrap; }
+
+    .dnc-table-wrap {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .dnc-table {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .dnc-table .mud-table-container {
+        flex: 1 1 0 !important;
+        min-height: 0 !important;
+        overflow: auto !important;
+    }
+
+    .dnc-table .mud-table-pagination {
+        flex: 0 0 auto !important;
+        margin-top: auto;
+        border-top: 1px solid var(--mud-palette-lines-default);
+    }
+
+    .dnc-table .mud-table-head .mud-table-cell,
+    .dnc-table .mud-table-body .mud-table-cell {
+        white-space: nowrap;
+        vertical-align: middle;
+    }
+
+    .dnc-table .mud-table-cell.dnc-contract-cell {
+        min-width: 220px;
+        max-width: 260px;
+    }
+
+    .dnc-ellipsis {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 244px;
+    }
+
+    .dnc-table .mud-table-cell.dnc-amount-cell {
+        text-align: right;
+    }
+
+    /* 左侧固定：勾选列 + 序号列 */
+    .dnc-table .mud-table-cell:first-child,
+    .dnc-table .mud-table-cell.dnc-no-cell {
+        position: sticky;
+        z-index: 4;
+        box-sizing: border-box;
+        background-color: #fff !important;
+        vertical-align: middle !important;
+    }
+
+    .dnc-table .mud-table-head .mud-table-cell:first-child,
+    .dnc-table .mud-table-head .mud-table-cell.dnc-no-cell { z-index: 6; }
+
+    .dnc-table .mud-table-cell:first-child {
+        left: 0;
+        width: 42px !important;
+        min-width: 42px !important;
+        max-width: 42px !important;
+        padding: 0 !important;
+        text-align: center !important;
+        white-space: nowrap !important;
+    }
+    .dnc-table .mud-table-cell:first-child .mud-input-control,
+    .dnc-table .mud-table-cell:first-child .mud-checkbox {
+        margin: 0 auto !important;
+        padding: 0 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+    }
+
+    .dnc-table .mud-table-cell.dnc-no-cell {
+        left: 42px;
+        width: 48px !important;
+        min-width: 48px !important;
+        max-width: 48px !important;
+        padding: 0 2px !important;
+        text-align: center;
+        border-right: 1px solid #e0e0e0;
+    }
+
+    /* 右侧固定：创建人 | 创建时间 | 操作 */
+    .dnc-table .mud-table-cell.dnc-creator-cell,
+    .dnc-table .mud-table-cell.dnc-createtime-cell,
+    .dnc-table .mud-table-cell.dnc-ops-cell {
+        position: sticky;
+        z-index: 4;
+        box-sizing: border-box;
+        vertical-align: middle;
+        overflow: hidden;
+        background-color: #fff !important;
+        white-space: nowrap;
+        border-left: 1px solid #e0e0e0;
+    }
+
+    .dnc-table .mud-table-cell.dnc-ops-cell {
+        right: 0;
+        width: 150px;
+        min-width: 150px;
+        max-width: 150px;
+        padding: 4px 6px !important;
+    }
+
+    .dnc-table .mud-table-cell.dnc-createtime-cell {
+        right: 150px;
+        width: 156px;
+        min-width: 156px;
+        max-width: 156px;
+        padding: 6px 8px !important;
+    }
+
+    .dnc-table .mud-table-cell.dnc-creator-cell {
+        right: 306px;
+        width: 88px;
+        min-width: 88px;
+        max-width: 88px;
+        padding: 6px 8px !important;
+    }
+
+    .dnc-table .mud-table-head .mud-table-cell.dnc-creator-cell,
+    .dnc-table .mud-table-head .mud-table-cell.dnc-createtime-cell,
+    .dnc-table .mud-table-head .mud-table-cell.dnc-ops-cell {
+        z-index: 6;
+        background-color: #fff !important;
+    }
+
+    .dnc-table.mud-table-striped .mud-table-body .mud-table-row:nth-of-type(odd) .mud-table-cell:first-child,
+    .dnc-table.mud-table-striped .mud-table-body .mud-table-row:nth-of-type(odd) .mud-table-cell.dnc-no-cell,
+    .dnc-table.mud-table-striped .mud-table-body .mud-table-row:nth-of-type(odd) .mud-table-cell.dnc-creator-cell,
+    .dnc-table.mud-table-striped .mud-table-body .mud-table-row:nth-of-type(odd) .mud-table-cell.dnc-createtime-cell,
+    .dnc-table.mud-table-striped .mud-table-body .mud-table-row:nth-of-type(odd) .mud-table-cell.dnc-ops-cell {
+        background-color: #f5f5f5 !important;
+    }
+
+    .dnc-table .mud-table-body .mud-table-row:hover .mud-table-cell:first-child,
+    .dnc-table .mud-table-body .mud-table-row:hover .mud-table-cell.dnc-no-cell,
+    .dnc-table .mud-table-body .mud-table-row:hover .mud-table-cell.dnc-creator-cell,
+    .dnc-table .mud-table-body .mud-table-row:hover .mud-table-cell.dnc-createtime-cell,
+    .dnc-table .mud-table-body .mud-table-row:hover .mud-table-cell.dnc-ops-cell {
+        background-color: #eeeeee !important;
+    }
+
+    .dnc-ops-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 26px 26px;
+        gap: 2px 4px;
+        width: 100%;
+    }
+
+    .dnc-ops-grid .dnc-ops-btn.mud-button-root {
+        min-width: 0 !important;
+        width: 100%;
+        height: 26px;
+        padding: 0 2px !important;
+        margin: 0;
+        font-size: 12px;
+        line-height: 26px;
+        justify-content: center;
+    }
+
+    .dnc-ops-grid .dnc-ops-btn .mud-button-label {
+        font-size: 12px !important;
+        white-space: nowrap !important;
+    }
+
+    .dnc-ops-grid .dnc-ops-btn .mud-icon-root {
+        font-size: 16px !important;
+        margin-right: 2px !important;
+        flex-shrink: 0;
+    }
+
+    .dnc-table .mud-table-body .mud-table-row { cursor: pointer; }
+</style>
+
+@code {
+    [SupplyParameterFromQuery(Name = "hint")] public string? HintQuery { get; set; }
+
+    private MudTable<ZyqdDomesticContractModel>? _table;
+    private bool _ready;
+    private bool _busy;
+    private List<FilterRow> _conditions = [new FilterRow()];
+    private string? _pendingColumn;
+    private int _conditionAddTick;
+    private List<ZyqdDomesticContractModel> _rows = new();
+    private HashSet<ZyqdDomesticContractModel> _selected = new();
+    private int _skip;
+    private int _filteredTotal;
+    private int _currentPage;
+    private int _rowsPerPage = 20;
+    private bool _pendingReload;
+
+    private sealed class FilterRow
+    {
+        public string Column { get; set; } = "合同编号";
+        public string? Keyword { get; set; }
+        public DateTime? DateStart { get; set; }
+        public DateTime? DateEnd { get; set; }
+    }
+
+    private string EmptyText => _busy ? "加载中…" : "暂无内销合同";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_ready)
+        {
+            await RestoreFromReturn();
+            _ready = true;
+            StateHasChanged();
+            return;
+        }
+
+        if (!_ready || !_pendingReload)
+            return;
+
+        _pendingReload = false;
+        await ReloadTableAsync(resetPage: true);
+    }
+
+    private async Task RestoreFromReturn()
+    {
+        var snap = await ListUiStateStore.TakeOrDefaultAsync(LastListReturn, ListUiStateStore.Keys.DomesticContract);
+        if (snap is null) return;
+        _rowsPerPage = snap.PageSize > 0 ? snap.PageSize : 20;
+
+        var restored = ParseConditions(snap.Extra);
+        if (restored.Count > 0)
+        {
+            _conditions = restored;
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.Keyword))
+        {
+            _conditions =
+            [
+                new FilterRow
+                {
+                    Column = string.IsNullOrWhiteSpace(snap.FilterColumn) ? "合同编号" : snap.FilterColumn!,
+                    Keyword = snap.Keyword,
+                    DateStart = snap.DateStart,
+                    DateEnd = snap.DateEnd
+                }
+            ];
+        }
+
+        _currentPage = snap.Page < 0 ? 0 : snap.Page;
+    }
+
+    private void PersistAsync(int page, int pageSize)
+        => ListUiStateStore.Capture(LastListReturn, ListUiStateStore.Keys.DomesticContract, new PagedListUiState
+        {
+            Page = page < 0 ? 0 : page,
+            PageSize = pageSize > 0 ? pageSize : 20,
+            FilterColumn = _conditions.Count > 0 ? _conditions[0].Column : "合同编号",
+            Keyword = _conditions.Count > 0 ? _conditions[0].Keyword : null,
+            DateStart = _conditions.Count > 0 ? _conditions[0].DateStart : null,
+            DateEnd = _conditions.Count > 0 ? _conditions[0].DateEnd : null,
+            Extra = SerializeConditions(_conditions)
+        });
+
+    private static string? SerializeConditions(List<FilterRow> rows)
+    {
+        var parts = rows
+            .Select(r => string.Join('\u001f',
+                r.Column,
+                r.Keyword?.Trim() ?? "",
+                r.DateStart?.ToString("yyyy-MM-dd") ?? "",
+                r.DateEnd?.ToString("yyyy-MM-dd") ?? ""))
+            .ToList();
+        return parts.Count == 0 ? null : string.Join('\u001e', parts);
+    }
+
+    private static List<FilterRow> ParseConditions(string? text)
+    {
+        var list = new List<FilterRow>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+
+        foreach (var part in text.Split('\u001e'))
+        {
+            var kv = part.Split('\u001f');
+            if (kv.Length < 1) continue;
+            list.Add(new FilterRow
+            {
+                Column = string.IsNullOrWhiteSpace(kv[0]) ? "合同编号" : kv[0],
+                Keyword = kv.Length > 1 ? kv[1] : "",
+                DateStart = kv.Length > 2 && DateTime.TryParse(kv[2], out var ds) ? ds : null,
+                DateEnd = kv.Length > 3 && DateTime.TryParse(kv[3], out var de) ? de : null
+            });
+        }
+
+        return list;
+    }
+
+    private List<ListFilterCondition> ActiveFilters()
+        => _conditions
+            .Where(c => !string.IsNullOrWhiteSpace(c.Keyword) || c.DateStart is not null || c.DateEnd is not null)
+            .Select(c => new ListFilterCondition
+            {
+                Column = c.Column,
+                Keyword = (c.Keyword ?? "").Trim(),
+                DateStart = c.DateStart,
+                DateEnd = c.DateEnd
+            })
+            .ToList();
+
+    private static string Dash(string? value)
+        => string.IsNullOrWhiteSpace(value) ? "-" : value;
+
+    private static string FormatAmount(double value) => value.ToString("N2");
+
+    private int RowNo(ZyqdDomesticContractModel row) => _skip + _rows.IndexOf(row) + 1;
+
+    private string EditHref(ZyqdDomesticContractModel row)
+        => $"/contract-nx/{Uri.EscapeDataString((row.DocumentGuid ?? "").Trim())}";
+
+    private async Task OnKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await SearchAsync();
+    }
+
+    private async Task ClearAsync()
+    {
+        foreach (var cond in _conditions)
+        {
+            cond.Keyword = null;
+            cond.DateStart = null;
+            cond.DateEnd = null;
+        }
+
+        await SearchAsync();
+    }
+
+    private void OnAddCondition(string? column)
+    {
+        _pendingColumn = null;
+        _conditionAddTick++;
+
+        if (string.IsNullOrWhiteSpace(column)) return;
+        if (IsColumnUsed(column)) return;
+
+        _conditions.Add(new FilterRow { Column = column });
+        PersistAsync(_currentPage, _rowsPerPage);
+    }
+
+    private void RemoveCondition(FilterRow row)
+    {
+        if (_conditions.Count <= 1) return;
+        _conditions.Remove(row);
+        PersistAsync(_currentPage, _rowsPerPage);
+    }
+
+    private bool IsColumnUsed(string column)
+        => _conditions.Any(c => string.Equals(c.Column, column, StringComparison.Ordinal));
+
+    private async Task SearchAsync()
+    {
+        _selected.Clear();
+        await ReloadTableAsync(resetPage: true);
+    }
+
+    private async Task OnRowClick(TableRowClickEventArgs<ZyqdDomesticContractModel> args)
+    {
+        if (args.MouseEventArgs.Detail != 2 || args.Item is null) return;
+        var guid = (args.Item.DocumentGuid ?? "").Trim();
+        if (guid.Length == 0) return;
+        await TabNav.OpenAsync(EditHref(args.Item));
+    }
+
+    private void ClearSelection() => _selected.Clear();
+
+    private async Task ReloadTableAsync(bool resetPage)
+    {
+        if (_table is null) return;
+        if (resetPage && _table.CurrentPage != 0)
+        {
+            _table.NavigateTo(MudBlazor.Page.First);
+            return;
+        }
+
+        await _table.ReloadServerData();
+    }
+
+    private async Task<TableData<ZyqdDomesticContractModel>> LoadServerData(TableState state, CancellationToken ct)
+    {
+        if (!_ready)
+            return new TableData<ZyqdDomesticContractModel> { Items = [], TotalItems = 0 };
+
+        _busy = true;
+        try
+        {
+            var query = await BuildQueryAsync();
+            query.SortLabel = string.IsNullOrWhiteSpace(state.SortLabel) || state.SortDirection == SortDirection.None
+                ? "CreateTime"
+                : state.SortLabel;
+            query.SortDescending = state.SortDirection != SortDirection.Ascending;
+
+            var take = state.PageSize <= 0 ? 20 : state.PageSize;
+            _skip = state.Page * take;
+            var (rows, total) = await Domestic.QueryPageAsync(query, _skip, take, ct);
+            _rows = rows;
+            _filteredTotal = total;
+            _currentPage = state.Page;
+            _rowsPerPage = take;
+            PersistAsync(state.Page, take);
+            return new TableData<ZyqdDomesticContractModel> { Items = rows, TotalItems = total };
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new TableData<ZyqdDomesticContractModel> { Items = _rows, TotalItems = _filteredTotal };
+        }
+        catch (Exception ex)
+        {
+            if (ct.IsCancellationRequested)
+                return new TableData<ZyqdDomesticContractModel> { Items = _rows, TotalItems = _filteredTotal };
+
+            Notify.Show("加载失败：" + ex.Message, Severity.Error);
+            return new TableData<ZyqdDomesticContractModel> { Items = [], TotalItems = 0 };
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task<DomesticContractQueryDto> BuildQueryAsync()
+    {
+        var auth = await Auth.GetStoredAsync();
+        var viewAll = Auth.CanManageUsers(auth);
+        if (!viewAll && auth is not null && !string.IsNullOrWhiteSpace(auth.EmpNo))
+        {
+            var (ok, _, info, _) = await UserInfo.GetAsync(auth.EmpNo);
+            if (ok)
+                viewAll = Auth.CanViewAllPiCi(auth, info);
+        }
+
+        return new DomesticContractQueryDto
+        {
+            Filters = ActiveFilters(),
+            ViewAll = viewAll,
+            ViewerEmpNo = auth?.EmpNo
+        };
+    }
+
+    private async Task DeleteSelectedAsync()
+    {
+        if (_selected.Count == 0) return;
+        var ok = await DialogService.ShowMessageBoxAsync(
+            "确认删除",
+            $"确定删除选中的 {_selected.Count} 张内销合同吗？",
+            yesText: "删除",
+            cancelText: "取消");
+        if (ok != true) return;
+
+        _busy = true;
+        try
+        {
+            var empNo = (await Auth.GetStoredAsync())?.EmpNo;
+            foreach (var row in _selected.ToList())
+            {
+                var (success, msg) = await Domestic.DeleteAsync(row.DocumentGuid, empNo);
+                if (!success)
+                {
+                    Notify.Show(msg ?? "删除失败", Severity.Error);
+                    return;
+                }
+            }
+
+            Notify.Show("已删除", Severity.Success);
+            _selected.Clear();
+            await ReloadTableAsync(resetPage: false);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CopyAsync(ZyqdDomesticContractModel row)
+    {
+        var who = string.IsNullOrWhiteSpace(row.ContractNo) ? (row.ClientName ?? "该合同") : row.ContractNo;
+        var ok = await DialogService.ShowMessageBoxAsync(
+            "确认复制",
+            $"确定复制 {who} 这张内销合同吗？将生成一张内容相同、合同编号按当天规则重新生成的新合同。",
+            yesText: "复制",
+            cancelText: "取消");
+        if (ok != true) return;
+
+        _busy = true;
+        try
+        {
+            var empNo = (await Auth.GetStoredAsync())?.EmpNo;
+            var (success, msg, _) = await Domestic.CopyAsync(row.DocumentGuid, empNo);
+            if (!success)
+            {
+                Notify.Show(msg ?? "复制失败", Severity.Error);
+                return;
+            }
+
+            Notify.Show("已复制并生成新合同", Severity.Success);
+            await ReloadTableAsync(resetPage: false);
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("复制失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync(ZyqdDomesticContractModel row)
+    {
+        var who = string.IsNullOrWhiteSpace(row.ContractNo) ? (row.ClientName ?? "该合同") : row.ContractNo;
+        var ok = await DialogService.ShowMessageBoxAsync(
+            "确认删除",
+            $"确定删除 {who} 这张内销合同吗？",
+            yesText: "删除",
+            cancelText: "取消");
+        if (ok != true) return;
+
+        _busy = true;
+        try
+        {
+            var empNo = (await Auth.GetStoredAsync())?.EmpNo;
+            var (success, msg) = await Domestic.DeleteAsync(row.DocumentGuid, empNo);
+            if (!success)
+            {
+                Notify.Show(msg ?? "删除失败", Severity.Error);
+                return;
+            }
+
+            Notify.Show("已删除", Severity.Success);
+            await ReloadTableAsync(resetPage: false);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -6,6 +6,12 @@ public sealed class QuotationQueryDto
 {
     public string? FilterColumn { get; set; }
     public string? Keyword { get; set; }
+
+    /// <summary>
+    /// 多条件筛选（条件之间 AND）。有值时优先使用；为空时回退到 FilterColumn/Keyword 的单条件口径。
+    /// </summary>
+    public List<ListFilterCondition>? Filters { get; set; }
+
     public DateTime? DateStart { get; set; }
     public DateTime? DateEnd { get; set; }
     public string? SortLabel { get; set; }

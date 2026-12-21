@@ -403,6 +403,14 @@ fieldset.msheet-wrap {
     margin-left: 2px;
 }
 
+/* 选填提示：挂在整节标题后面，和必填的红色 * 区分开 */
+.msheet-opt {
+    color: #909399;
+    font-weight: 600;
+    font-size: 11px;
+    margin-left: 6px;
+}
+
 .msheet-center { text-align: center !important; }
 .msheet-idx {
     text-align: center !important;

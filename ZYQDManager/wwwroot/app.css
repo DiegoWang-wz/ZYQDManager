@@ -139,3 +139,7 @@ button.mud-button-root.zyqd-btn-save.mud-button-filled:hover:not(:disabled) {
 .mud-table .mud-table-cell:first-child .mud-icon-button {
     margin: 0 !important;
 }
+
+/* 列表工具栏操作区：与筛选控件同行时贴右，独占一行时靠左（由 zyqdLayoutListActions 检测切换） */
+.list-actions { margin-left: 0; }
+.list-actions--right { margin-left: auto; }

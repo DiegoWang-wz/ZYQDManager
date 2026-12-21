@@ -8,69 +8,93 @@
 
 <div class="sir-list-page">
     <MudPaper Class="pa-3" Outlined="true">
-        <div class="sir-toolbar-grid">
-            <div class="sir-toolbar-left">
-                <MudSelect T="string"
-                           Value="_reportType"
-                           ValueChanged="OnReportTypeChanged"
-                           Label="报告类型"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Class="sir-filter-report-type">
-                    <MudSelectItem Value="@SirReportTypeAll">全部</MudSelectItem>
-                    @foreach (var t in SirReportTypes.Tests)
-                    {
-                        <MudSelectItem Value="@t.Value">@t.Label</MudSelectItem>
-                    }
-                </MudSelect>
-                <MudSelect T="string"
-                           Value="_filterColumn"
-                           ValueChanged="OnFilterColumnChanged"
-                           Label="条件"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Strict="true"
-                           Class="sir-filter-select">
-                    <MudSelectItem Value="@("客户")">客户</MudSelectItem>
-                    <MudSelectItem Value="@("产品型号")">产品型号</MudSelectItem>
-                    <MudSelectItem Value="@("产品名称")">产品名称</MudSelectItem>
-                    <MudSelectItem Value="@("业务员")">业务员</MudSelectItem>
-                    <MudSelectItem Value="@("日期")">日期</MudSelectItem>
-                </MudSelect>
-                @if (IsDateFilter)
+        <div class="sir-toolbar">
+            <MudSelect T="string"
+                       Value="_reportType"
+                       ValueChanged="OnReportTypeChanged"
+                       Label="报告类型"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Class="sir-filter-report-type">
+                <MudSelectItem Value="@SirReportTypeAll">全部</MudSelectItem>
+                @foreach (var t in SirReportTypes.Tests)
                 {
-                    <MudDatePicker @bind-Date="_dateStart"
-                                   Label="开始"
-                                   DateFormat="yyyy-MM-dd"
-                                   Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
-                                   Variant="Variant.Outlined"
-                                   Margin="Margin.Dense"
-                                   Editable="true"
-                                   Clearable="true"
-                                   Class="sir-filter-date"/>
-                    <MudDatePicker @bind-Date="_dateEnd"
-                                   Label="结束"
-                                   DateFormat="yyyy-MM-dd"
-                                   Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
-                                   Variant="Variant.Outlined"
-                                   Margin="Margin.Dense"
-                                   Editable="true"
-                                   Clearable="true"
-                                   Class="sir-filter-date"/>
+                    <MudSelectItem Value="@t.Value">@t.Label</MudSelectItem>
+                }
+            </MudSelect>
+            @* 加号放进条件下拉：选中哪个字段，就追加一个以该字段名为 label 的筛选框 *@
+            <MudSelect T="string"
+                       @key="_conditionAddTick"
+                       Value="_pendingColumn"
+                       ValueChanged="OnAddCondition"
+                       Label="＋ 添加条件"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Strict="true"
+                       Class="sir-filter-select">
+                @foreach (var field in SirFilterFields.All)
+                {
+                    <MudSelectItem Value="@field.Key" Disabled="@IsColumnUsed(field.Key)">@field.Label</MudSelectItem>
+                }
+            </MudSelect>
+            @foreach (var cond in _conditions)
+            {
+                if (SirFilterFields.IsDate(cond.Column))
+                {
+                    <div class="sir-filter-date-group" @key="cond">
+                        <MudDatePicker @bind-Date="cond.DateStart"
+                                       Label="日期起"
+                                       DateFormat="yyyy-MM-dd"
+                                       TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                       Culture="@ChineseMudLocalizer.DateCulture"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Editable="true"
+                                       Clearable="true"
+                                       Class="sir-filter-date"/>
+                        <MudDatePicker @bind-Date="cond.DateEnd"
+                                       Label="日期止"
+                                       DateFormat="yyyy-MM-dd"
+                                       TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                       Culture="@ChineseMudLocalizer.DateCulture"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Editable="true"
+                                       Clearable="true"
+                                       Class="sir-filter-date"/>
+                        @if (_conditions.Count > 1)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                           Size="Size.Small"
+                                           Class="sir-filter-op"
+                                           OnClick="() => RemoveCondition(cond)"
+                                           Disabled="_busy"/>
+                        }
+                    </div>
                 }
                 else
                 {
-                    <MudTextField @bind-Value="_keyword"
-                                  Label="内容"
-                                  Placeholder="输入查询内容"
+                    <MudTextField @bind-Value="cond.Keyword"
+                                  @key="cond"
+                                  Label="@cond.Column"
+                                  Placeholder="查询内容"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Immediate="true"
                                   Class="sir-filter-input"
-                                  OnKeyUp="OnKeyUp"/>
+                                  OnKeyUp="OnKeyUp"
+                                  Adornment="@(_conditions.Count > 1 ? Adornment.End : Adornment.None)"
+                                  AdornmentIcon="@Icons.Material.Filled.Close"
+                                  OnAdornmentClick="() => RemoveCondition(cond)"/>
                 }
+            }
+            <div class="sir-filter-buttons">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="SearchAsync" Disabled="_busy">搜索</MudButton>
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearAsync" Disabled="_busy">清空</MudButton>
+            </div>
+            @* 弹性间隔：同排有筛选控件时把操作区推到右侧；操作区独占一行时自然靠左 *@
+            <div class="sir-toolbar-spacer"></div>
+            <div class="sir-actions">
                 @if (_canManageReports)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
@@ -80,8 +104,6 @@
                 {
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Checklist" Href="/sir/items">检测项</MudButton>
                 }
-            </div>
-            <div class="sir-toolbar-right">
                 @if (_canManageReports)
                 {
                     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Deselect" OnClick="ClearSelection" Disabled="_selected.Count == 0">取消选择</MudButton>
@@ -175,36 +197,56 @@
         min-height: 0;
         gap: 12px;
     }
-    .sir-toolbar-grid {
-        display: grid;
-        grid-template-columns: 7fr 5fr;
-        gap: 8px;
+    /* 工具栏：所有控件一条流排下来；操作按钮组靠右，放不下时整组换到下一行 */
+    .sir-toolbar {
+        display: flex;
+        flex-wrap: wrap;
         align-items: center;
+        gap: 8px;
         width: 100%;
         min-width: 0;
     }
-    .sir-toolbar-left,
-    .sir-toolbar-right {
+    .sir-toolbar > * {
+        flex: 0 0 auto;
+    }
+    /* 弹性间隔：本行有筛选控件时撑开，把操作区推到最右；操作区独占一行时不撑开，靠左 */
+    .sir-toolbar .sir-toolbar-spacer { flex: 1 1 0; min-width: 0; }
+    .sir-actions {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 8px;
-        flex-wrap: wrap;
-        min-width: 0;
     }
-    .sir-toolbar-left { justify-content: flex-start; }
-    .sir-toolbar-right { justify-content: flex-end; }
-    .sir-toolbar-left > *,
-    .sir-toolbar-right > * {
+    .sir-actions > * {
         flex: 0 0 auto;
     }
     .sir-filter-report-type { width: 170px; }
-    .sir-filter-select { width: 140px; }
-    .sir-filter-input { width: 200px; }
-    .sir-filter-date { width: 140px; }
-    @@media (max-width: 960px) {
-        .sir-toolbar-grid { grid-template-columns: 1fr; }
-        .sir-toolbar-right { justify-content: flex-start; }
+    .sir-filter-select, .sir-filter-input, .sir-filter-date {
+        width: 180px;
+        min-width: 180px;
     }
+    /* 查询/清空为一整组，整组换行不拆开 */
+    .sir-filter-buttons {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        width: 180px;
+        min-width: 180px;
+        flex: 0 0 180px;
+    }
+    .sir-filter-buttons > * { flex: 1 1 0; min-width: 0; }
+    .sir-filter-select .mud-input-control,
+    .sir-filter-input .mud-input-control {
+        width: 100%;
+        margin-top: 0 !important;
+    }
+    /* 日期类条件：起止两个日期框 + 删除按钮成组，放不下时整体换行 */
+    .sir-filter-date-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .sir-filter-op { margin: 0; }
     .sir-table-wrap {
         flex: 1 1 0;
         min-height: 0;
@@ -379,10 +421,24 @@
     private int _currentPage;
     private int _rowsPerPage = 20;
     private string _reportType = SirReportTypeAll;
-    private string _filterColumn = "客户";
-    private string? _keyword;
-    private DateTime? _dateStart;
-    private DateTime? _dateEnd;
+
+    /// <summary>多条件筛选：默认一条「客户」。</summary>
+    private List<FilterRow> _conditions = [new FilterRow()];
+
+    /// <summary>「＋ 添加条件」下拉的选中值，始终为 null，选完即清空。</summary>
+    private string? _pendingColumn;
+
+    /// <summary>每加一条条件就 +1，用作下拉的 @key，强制它重建回占位状态。</summary>
+    private int _conditionAddTick;
+
+    /// <summary>界面上的一行筛选条件：文本类用 Keyword，日期类用 DateStart/DateEnd。</summary>
+    private sealed class FilterRow
+    {
+        public string Column { get; set; } = "客户";
+        public string? Keyword { get; set; }
+        public DateTime? DateStart { get; set; }
+        public DateTime? DateEnd { get; set; }
+    }
     private List<ZyqdSirMainModel> _rows = new();
     private HashSet<ZyqdSirMainModel> _selected = new();
     private int _skip;
@@ -396,22 +452,42 @@
         _isAdmin = AppRoles.IsAdmin(auth?.Role, auth?.EmpNo);
         _canManageReports = !AppRoles.IsOperator(auth?.Role) || _isAdmin;
 
-        // 仅顶栏「返回」时恢复上一次筛选/分页
-        RestoreFromReturn();
+        // 顶栏「返回」优先，其次用 localStorage 里记住的筛选
+        await RestoreFromReturn();
         _ready = true;
         StateHasChanged();
     }
 
-    private void RestoreFromReturn()
+    private async Task RestoreFromReturn()
     {
-        var snap = ListUiStateStore.Take(LastListReturn, ListUiStateStore.Keys.Sir);
+        var snap = await ListUiStateStore.TakeOrDefaultAsync(LastListReturn, ListUiStateStore.Keys.Sir);
         if (snap is null) return;
 
-        _reportType = NormalizeReportType(snap.Extra);
-        _filterColumn = NormalizeFilterColumn(snap.FilterColumn);
-        _keyword = snap.Keyword;
-        _dateStart = snap.DateStart;
-        _dateEnd = snap.DateEnd;
+        // Extra = 报告类型 \u001d 多条件串
+        var parts = (snap.Extra ?? "").Split('\u001d');
+        _reportType = NormalizeReportType(parts[0]);
+
+        var restored = ParseConditions(parts.Length > 1 ? parts[1] : null);
+        if (restored.Count > 0)
+        {
+            _conditions = restored;
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.Keyword)
+                 || snap.DateStart is not null || snap.DateEnd is not null)
+        {
+            // 兼容老快照：单条件 FilterColumn + Keyword + 日期
+            _conditions =
+            [
+                new FilterRow
+                {
+                    Column = NormalizeFilterColumn(snap.FilterColumn),
+                    Keyword = snap.Keyword,
+                    DateStart = snap.DateStart,
+                    DateEnd = snap.DateEnd
+                }
+            ];
+        }
+
         _rowsPerPage = snap.PageSize > 0 ? snap.PageSize : 20;
         _currentPage = snap.Page < 0 ? 0 : snap.Page;
     }
@@ -424,38 +500,95 @@
         return SirReportTypes.Tests.Any(t => t.Value == v) ? v : SirReportTypeAll;
     }
 
-    private static readonly string[] FilterColumns = ["客户", "产品型号", "产品名称", "业务员", "日期"];
-
-    private bool IsDateFilter => string.Equals(_filterColumn, "日期", StringComparison.Ordinal);
-
     private static string NormalizeFilterColumn(string? value)
     {
         var v = (value ?? "").Trim();
-        return FilterColumns.Contains(v) ? v : "客户";
+        return SirFilterFields.All.Any(f => f.Key == v) ? v : "客户";
     }
 
-    private void OnFilterColumnChanged(string value)
+    /// <summary>下拉选中一个字段 = 追加一行筛选框，输入框 label 就是字段名。</summary>
+    private void OnAddCondition(string? column)
     {
-        _filterColumn = NormalizeFilterColumn(value);
-        if (IsDateFilter)
-            _keyword = null;
-        else
-        {
-            _dateStart = null;
-            _dateEnd = null;
-        }
+        _pendingColumn = null;
+        _conditionAddTick++;
+
+        if (string.IsNullOrWhiteSpace(column)) return;
+        if (IsColumnUsed(column)) return;
+
+        _conditions.Add(new FilterRow { Column = column });
+        // 增删条件后立即记住布局，不必等点查询
+        PersistAsync(_currentPage, _rowsPerPage);
     }
+
+    /// <summary>删掉指定条件；只剩一条时不允许删。</summary>
+    private void RemoveCondition(FilterRow row)
+    {
+        if (_conditions.Count <= 1) return;
+        _conditions.Remove(row);
+        // 增删条件后立即记住布局，不必等点查询
+        PersistAsync(_currentPage, _rowsPerPage);
+    }
+
+    private bool IsColumnUsed(string column)
+        => _conditions.Any(c => string.Equals(c.Column, column, StringComparison.Ordinal));
+
+    /// <summary>条件压成字符串：条件之间 \u001e，字段/内容/起/止之间 \u001f。</summary>
+    private static string? SerializeConditions(List<FilterRow> rows)
+    {
+        var parts = rows
+            .Select(r => string.Join('\u001f',
+                r.Column,
+                r.Keyword?.Trim() ?? "",
+                r.DateStart?.ToString("yyyy-MM-dd") ?? "",
+                r.DateEnd?.ToString("yyyy-MM-dd") ?? ""))
+            .ToList();
+        return parts.Count == 0 ? null : string.Join('\u001e', parts);
+    }
+
+    private static List<FilterRow> ParseConditions(string? text)
+    {
+        var list = new List<FilterRow>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+
+        foreach (var part in text.Split('\u001e'))
+        {
+            var kv = part.Split('\u001f');
+            if (kv.Length < 1 || string.IsNullOrWhiteSpace(kv[0])) continue;
+            list.Add(new FilterRow
+            {
+                Column = NormalizeFilterColumn(kv[0]),
+                Keyword = kv.Length > 1 ? kv[1] : "",
+                DateStart = kv.Length > 2 && DateTime.TryParse(kv[2], out var ds) ? ds : null,
+                DateEnd = kv.Length > 3 && DateTime.TryParse(kv[3], out var de) ? de : null
+            });
+        }
+
+        return list;
+    }
+
+    /// <summary>界面条件转查询 DTO：文本要有内容、日期要有起止，空条件忽略。</summary>
+    private List<ListFilterCondition> ActiveFilters()
+        => _conditions
+            .Where(c => !string.IsNullOrWhiteSpace(c.Keyword) || c.DateStart is not null || c.DateEnd is not null)
+            .Select(c => new ListFilterCondition
+            {
+                Column = c.Column,
+                Keyword = (c.Keyword ?? "").Trim(),
+                DateStart = c.DateStart,
+                DateEnd = c.DateEnd
+            })
+            .ToList();
 
     private void PersistAsync(int page, int pageSize)
         => ListUiStateStore.Capture(LastListReturn, ListUiStateStore.Keys.Sir, new PagedListUiState
         {
             Page = page < 0 ? 0 : page,
             PageSize = pageSize > 0 ? pageSize : 20,
-            Extra = _reportType,
-            FilterColumn = _filterColumn,
-            Keyword = IsDateFilter ? null : _keyword,
-            DateStart = IsDateFilter ? _dateStart : null,
-            DateEnd = IsDateFilter ? _dateEnd : null,
+            Extra = _reportType + '\u001d' + (SerializeConditions(_conditions) ?? ""),
+            FilterColumn = _conditions.Count > 0 ? _conditions[0].Column : "客户",
+            Keyword = _conditions.Count > 0 ? _conditions[0].Keyword : null,
+            DateStart = _conditions.Count > 0 ? _conditions[0].DateStart : null,
+            DateEnd = _conditions.Count > 0 ? _conditions[0].DateEnd : null,
         });
 
     private int RowNo(ZyqdSirMainModel row) => _skip + _rows.IndexOf(row) + 1;
@@ -482,11 +615,14 @@
 
     private async Task ClearAsync()
     {
+        // 只清条件值，保留已添加的条件框
         _reportType = SirReportTypeAll;
-        _filterColumn = "客户";
-        _keyword = null;
-        _dateStart = null;
-        _dateEnd = null;
+        foreach (var cond in _conditions)
+        {
+            cond.Keyword = null;
+            cond.DateStart = null;
+            cond.DateEnd = null;
+        }
         await SearchAsync();
     }
 
@@ -537,11 +673,8 @@
         {
             var query = new SirQueryDto
             {
-                DateStart = IsDateFilter ? _dateStart : null,
-                DateEnd = IsDateFilter ? _dateEnd : null,
                 ReportType = _reportType == SirReportTypeAll ? null : _reportType,
-                FilterColumn = IsDateFilter ? null : _filterColumn,
-                Keyword = IsDateFilter ? null : _keyword,
+                Filters = ActiveFilters(),
                 SortLabel = state.SortLabel,
                 SortDesc = state.SortDirection != SortDirection.Ascending,
             };

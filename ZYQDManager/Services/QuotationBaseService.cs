@@ -335,12 +335,31 @@ public class QuotationBaseService
     {
         q = q.Where(x => x.deleteSigh == null || x.deleteSigh.Trim() != "X");
 
-        var kw = (query.Keyword ?? "").Trim();
-        if (kw.Length == 0)
+        // 多条件：逐条 AND 叠加；没有多条件时回退到老的单一条件口径
+        if (query.Filters is { Count: > 0 })
+        {
+            foreach (var f in query.Filters)
+            {
+                var kw = (f.Keyword ?? "").Trim();
+                if (kw.Length == 0) continue;
+                q = ApplyKeyword(q, f.Column, kw);
+            }
+
+            return q;
+        }
+
+        var keyword = (query.Keyword ?? "").Trim();
+        if (keyword.Length == 0)
             return q;
 
-        var col = (query.FilterColumn ?? "Part_No").Trim();
-        // 规格字段按具体类型在下方分支；公共字段统一处理
+        return ApplyKeyword(q, query.FilterColumn, keyword);
+    }
+
+    /// <summary>单个筛选条件：公共字段统一处理，规格字段按具体类型分支。</summary>
+    private static IQueryable<T> ApplyKeyword<T>(IQueryable<T> q, string? filterColumn, string kw)
+        where T : QuotationBaseEntity
+    {
+        var col = (filterColumn ?? "Part_No").Trim();
         if (col is "CreatePerson" or "UpdatePerson" or "Remark" or "Part_No")
         {
             return col switch

@@ -40,10 +40,13 @@
                             </button>
                         </ActivatorContent>
                         <ChildContent>
+                            <MudMenuItem Href="/contract-pi/new" Target="_blank">新增客户PI</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract?type=" + Uri.EscapeDataString("客户PI")))">客户PI列表</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract?type=" + Uri.EscapeDataString("客户CI")))">客户CI列表</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract?type=" + Uri.EscapeDataString("报关PI")))">报关PI列表</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract-pk"))">装箱单列表</MudMenuItem>
+                            <MudMenuItem Href="/contract-nx/new" Target="_blank">新增内销合同</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => GoTo("/contract-nx"))">内销合同列表</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract-base"))">合同基础数据</MudMenuItem>
                         </ChildContent>
                     </MudMenu>
@@ -85,12 +88,6 @@
             </div>
 
             <MudSpacer/>
-            <MudButton Size="Size.Small"
-                       Variant="Variant.Filled"
-                       Class="mr-2 zyqd-back-btn"
-                       StartIcon="@Icons.Material.Filled.ArrowBack"
-                       Disabled="!NavHistory.CanGoBack"
-                       OnClick="GoBack">返回</MudButton>
             <MudMenu Dense="true"
                      Class="zyqd-nav-menu"
                      AnchorOrigin="Origin.BottomRight"
@@ -106,6 +103,7 @@
                     @if (_canSeeBusinessModules)
                     {
                         <MudMenuItem Label="客户付款方式" Icon="@Icons.Material.Filled.Payments" Href="/client-payment" Target="_blank"/>
+                        <MudMenuItem Label="客户从属关系" Icon="@Icons.Material.Filled.Group" Href="/client-alias" Target="_blank"/>
                     }
                     @if (_canManageUsers)
                     {
@@ -356,8 +354,6 @@
         Nav.LocationChanged -= OnLocationChanged;
     }
 
-    private void GoBack() => NavHistory.GoBack();
-
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender || _checked) return;
@@ -380,7 +376,7 @@
 
         if (!loggedIn)
         {
-            Nav.NavigateTo("/login", replace: true);
+            GoToLogin();
             return;
         }
 
@@ -390,7 +386,7 @@
             var changed = await ForceChangePasswordDialog.ShowAsync(DialogService, empNo);
             if (!changed)
             {
-                Nav.NavigateTo("/login", replace: true);
+                GoToLogin();
                 return;
             }
         }
@@ -476,6 +472,8 @@
                 return "编辑报价";
             }
             if (Starts(path, "contract-base")) return path is "contract-base" ? "合同基础数据" : "合同基础数据详情";
+            if (Starts(path, "contract-nx"))
+                return path is "contract-nx" ? "内销合同列表" : "内销合同编辑";
             if (Starts(path, "contract-pk")) return path is "contract-pk" ? "装箱单列表" : "装箱单编辑";
             if (Starts(path, "contract-ci"))
             {
@@ -517,6 +515,7 @@
             if (Starts(path, "project/")) return "立项单";
             if (Starts(path, "personnel") || Starts(path, "UserManagement")) return "人员管理";
             if (Starts(path, "client-payment")) return "客户付款方式";
+            if (Starts(path, "client-alias")) return "客户从属关系";
             if (Starts(path, "Profile")) return "个人信息";
             if (Starts(path, "tools/decrypt")) return "文件解密";
             return "遮阳管理系统";
@@ -547,6 +546,24 @@
     }
 
     private void GoTo(string url) => Nav.NavigateTo(url, forceLoad: false);
+
+    /// <summary>
+    /// 未登录时跳登录页，并把当前地址带成 returnUrl ——
+    /// 邮件里的单据链接点进来，登录完还能回到那张单据，而不是落到首页。
+    /// </summary>
+    private void GoToLogin()
+    {
+        var current = Nav.ToBaseRelativePath(Nav.Uri).Trim();
+        var q = current.IndexOf('?');
+        if (q >= 0) current = current[..q];
+        current = current.Trim();
+
+        var url = current.Length > 0 && !current.StartsWith("login", StringComparison.OrdinalIgnoreCase)
+            ? $"/login?returnUrl={Uri.EscapeDataString("/" + current)}"
+            : "/login";
+
+        Nav.NavigateTo(url, replace: true);
+    }
 
     private async Task LogoutAsync()
     {

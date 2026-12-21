@@ -18,6 +18,7 @@ public class SirExcelService
         ("JCC-锂电池款开合帘电机", "M.23"),
         ("JCC-内置开关电源款开合帘电机", "M.22"),
         ("JCC-内置开关电源款开合帘电机", "M.25"),
+        ("JCC-AE款开合帘电机", "M.24"),
         ("JCD-TE款直流管状电机", "M.24"),
         ("JCD-AE款直流管状电机", "M.24"),
         ("JCD-LE款直流管状电机", "M.26"),
@@ -143,12 +144,18 @@ public class SirExcelService
         ZyqdSirMainModel main,
         IReadOnlyList<ZyqdSirDetailModel> details)
     {
-        var product = (main.product_type ?? "").Trim();
-        var cap = MotorSpecCaps.FirstOrDefault(x => x.ProductType == product);
-        if (string.IsNullOrEmpty(cap.SpecType))
-            return;
-        if (!int.TryParse(cap.SpecType.Replace("M.", "", StringComparison.OrdinalIgnoreCase), out var maxI) || maxI < 1)
-            return;
+        // 明细行数以模板实际条目（M.n 的最大序号）为准：检测项模板可在系统里增删，
+        // 按产品类型硬编码上限会漏行；只有拿不到明细编号时才退回硬编码表兜底。
+        var maxI = details.Select(x => ParseMotorSpecIndex(x.Specification_type)).DefaultIfEmpty(0).Max();
+        if (maxI < 1)
+        {
+            var product = (main.product_type ?? "").Trim();
+            var cap = MotorSpecCaps.FirstOrDefault(x => x.ProductType == product);
+            if (string.IsNullOrEmpty(cap.SpecType))
+                return;
+            if (!int.TryParse(cap.SpecType.Replace("M.", "", StringComparison.OrdinalIgnoreCase), out maxI) || maxI < 1)
+                return;
+        }
 
         // 模板已有第 46 行（NPOI），再插入 maxI-1 行
         var insertCount = Math.Max(0, maxI - 1);
@@ -157,6 +164,15 @@ public class SirExcelService
 
         for (var i = 1; i <= maxI; i++)
             InsertDetail(ws, 45 + i, details, $"M.{i}", motor: true);
+    }
+
+    private static int ParseMotorSpecIndex(string? specificationType)
+    {
+        var spec = (specificationType ?? "").Trim();
+        return spec.StartsWith("M.", StringComparison.OrdinalIgnoreCase)
+               && int.TryParse(spec.AsSpan(2), out var n)
+            ? n
+            : 0;
     }
 
     private static void InsertDetail(

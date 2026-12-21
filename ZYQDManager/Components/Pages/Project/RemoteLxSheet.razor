@@ -1,6 +1,8 @@
 @inject RemoteLxService LxDb
+@inject MotorLxService ProjectDb
 @inject RemoteDocService DocSvc
 @inject RemoteFlowService FlowSvc
+@inject ProjectTodoNotifyService MailNotify
 @inject RemoteSheetExportService SheetExport
 @inject LibreOfficePdfService LibreOffice
 @inject NavigationManager Nav
@@ -56,6 +58,19 @@
                             CurrentVersionNo="@_currentVersionNo"
                             VersionNos="@_versionNos"
                             Versions="@_versions"/>
+    </div>
+
+    @* 项目编号存项目主表，只有销售经理能改；独立保存按钮不受立项单锁定/非负责人只读限制 *@
+    <div class="msheet-bar" style="gap:8px;">
+        <span style="font-size:13px; color:#555; white-space:nowrap;">项目编号：</span>
+        <input class="msheet-input msheet-boxed" style="max-width:220px;"
+               placeholder="@(_canEditProjectNo ? "由销售经理填写" : "未填写")"
+               @bind="_projectNo" @bind:event="oninput"
+               disabled="@(!_canEditProjectNo || _busy)"/>
+        @if (_canEditProjectNo && !IsNew)
+        {
+            <button type="button" class="msheet-btn msheet-btn-save" disabled="@_busy" @onclick="SaveProjectNoAsync">保存编号</button>
+        }
     </div>
 
     @if (ShowRejectNotice)
@@ -561,6 +576,10 @@
     /// <summary>登录人的本系统角色，判定「谁能改立项单」用（管理员放行）。</summary>
     private string? _myRole;
 
+    /// <summary>项目编号存项目主表，立项单模型里没有这个字段；只有销售经理可填写。</summary>
+    private string? _projectNo;
+    private bool _canEditProjectNo => AppRoles.IsSalesManager(_myRole);
+
     private bool IsNew => string.IsNullOrWhiteSpace(DocGuid)
                           || string.Equals(DocGuid, "new", StringComparison.OrdinalIgnoreCase);
 
@@ -726,6 +745,9 @@
         _currentVersionNo = bundle.CurrentVersionNo;
 
         _m = bundle.Lx ?? new RemoteLxModel();
+        _projectNo = string.IsNullOrWhiteSpace(bundle.ProjectGuid)
+            ? null
+            : await ProjectDb.GetProjectNoAsync(bundle.ProjectGuid);
         _lastReject = bundle.LatestReject;
         _lastRejectFromName = await ResolveEmpNameAsync(_lastReject?.FromUserCode);
         _timeToRequest = _m.TimeToRequest?.Date;
@@ -751,6 +773,7 @@
         };
         _timeToRequest = DateTime.Today;
         _requiredCompletion = null;
+        _projectNo = null;
         _versionNos = [];
         _vDocs = new();
         _versions = [];
@@ -771,6 +794,7 @@
             }
 
             _m = row;
+            _projectNo = await ProjectDb.GetProjectNoAsync(row.ProjectGuid);
             _lastReject = await FlowSvc.GetLatestRejectAsync(row.ProjectGuid, row.VersionNo);
             _lastRejectFromName = await ResolveEmpNameAsync(_lastReject?.FromUserCode);
 
@@ -1011,6 +1035,14 @@
 
             Notify.Show($"已生成版本 {newVersionNo}，修改内容与说明已记录", Severity.Success);
 
+            if (_canEditProjectNo)
+            {
+                var (noOk, noMsg) = await ProjectDb.SaveProjectNoAsync(
+                    _m.ProjectGuid!, _projectNo, _empNo, _myRole);
+                if (!noOk)
+                    Notify.Show(noMsg, Severity.Warning);
+            }
+
             // 3. 跳到新版本的立项单：新单据是草稿，提交入口就在上面
             var url = $"/project/remote/lx/{Uri.EscapeDataString(docGuid!)}?ver={Uri.EscapeDataString(newVersionNo)}";
             if (wantSubmit) url += "&submit=1";
@@ -1064,6 +1096,23 @@
         await SubmitAsync(pick);
     }
 
+    /// <summary>
+    /// 收件人没申请系统邮箱时先弹一次提醒：提醒邮件发不出去，对方可能不能及时回复。
+    /// 返回 false 表示提交人选择取消。
+    /// </summary>
+    private async Task<bool> ConfirmMailRecipientsAsync(IEnumerable<string?> empNos)
+    {
+        var missing = await MailNotify.GetWithoutEmailAsync(empNos);
+        if (missing.Count == 0) return true;
+
+        var ok = await DialogService.ShowMessageBoxAsync(
+            "邮箱提醒",
+            $"{string.Join("、", missing)} 未申请系统邮箱，邮件提醒发不出去，可能不能及时做出回复。是否继续提交？",
+            yesText: "继续提交",
+            cancelText: "取消");
+        return ok == true;
+    }
+
     private async Task SubmitAsync(MotorSubmitPick pick)
     {
         if (string.IsNullOrWhiteSpace(pick.EmpNo))
@@ -1071,6 +1120,8 @@
             Notify.Show("请选择研发工程师", Severity.Warning);
             return;
         }
+
+        if (!await ConfirmMailRecipientsAsync([pick.EmpNo])) return;
 
         // 先落库，保证提交的是页面上的最新内容
         if (!await SaveCoreAsync()) return;
@@ -1160,6 +1211,15 @@
             if (string.IsNullOrWhiteSpace(_m.Status))
                 _m.Status = RemoteFlow.LxDraft;
 
+            // 项目编号不在立项单模型里，单独写项目主表（服务端还会再校验销售经理角色）
+            if (_canEditProjectNo)
+            {
+                var (noOk, noMsg) = await ProjectDb.SaveProjectNoAsync(
+                    projectGuid, _projectNo, _empNo, _myRole);
+                if (!noOk)
+                    Notify.Show(noMsg, Severity.Warning);
+            }
+
             Notify.Show(created ? "已保存，项目已建立" : "已保存", Severity.Success);
 
             if (created)
@@ -1171,6 +1231,34 @@
         {
             Notify.Show("保存失败：" + ex.Message, Severity.Error);
             return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// 只保存项目编号：立项单已锁定 / 登录人不是负责人时也能由销售经理补填，
+    /// 不触发版本派生，也不改立项单本身。
+    /// </summary>
+    private async Task SaveProjectNoAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_m.ProjectGuid))
+        {
+            Notify.Show("请先保存立项单", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var (ok, msg) = await ProjectDb.SaveProjectNoAsync(_m.ProjectGuid, _projectNo, _empNo, _myRole);
+            Notify.Show(msg, ok ? Severity.Success : Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("项目编号保存失败：" + ex.Message, Severity.Error);
         }
         finally
         {

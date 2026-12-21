@@ -28,6 +28,7 @@
 
     <ItemGroup>
       <Folder Include="Scripts\" />
+      <Folder Include="wwwroot\Templates\内销\" />
     </ItemGroup>
 
 </Project>

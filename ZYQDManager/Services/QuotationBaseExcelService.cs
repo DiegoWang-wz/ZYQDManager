@@ -80,6 +80,7 @@ public class QuotationBaseExcelService
     private readonly CotractBaseService _cotractBase;
     private readonly IWebHostEnvironment _env;
     private readonly IHttpClientFactory _httpFactory;
+    private readonly FileOperationService _fileOp;
     private readonly string _imageBase;
 
     public QuotationBaseExcelService(
@@ -87,12 +88,14 @@ public class QuotationBaseExcelService
         CotractBaseService cotractBase,
         IWebHostEnvironment env,
         IHttpClientFactory httpFactory,
+        FileOperationService fileOp,
         IOptions<LegacyFilesOptions> legacyFiles)
     {
         _base = @base;
         _cotractBase = cotractBase;
         _env = env;
         _httpFactory = httpFactory;
+        _fileOp = fileOp;
         _imageBase = legacyFiles.Value.ResolvedBaseUrl();
     }
 
@@ -179,16 +182,44 @@ public class QuotationBaseExcelService
         if (excelStream.CanSeek)
             excelStream.Position = 0;
 
-        // 先读入内存做文件头诊断，再交给 ClosedXML
-        using var buffer = new MemoryStream();
-        await excelStream.CopyToAsync(buffer, ct);
-        var bytes = buffer.ToArray();
-        if (bytes.Length < 4 || bytes[0] != (byte)'P' || bytes[1] != (byte)'K')
+        // 公司装了文档加密时，浏览器读出来的是密文（Excel 自己能打开，网页读到的是加密字节）。
+        // 所以和合同基础数据导入一样：先落盘到解密服务能看到的中转目录，让 246 按路径原地解密，再读回字节。
+        byte[] bytes = [];
+        string? savePath = null;
+        var keepFile = false;
+        try
         {
-            if (bytes.Length >= 4 && bytes[0] == 0xD0 && bytes[1] == 0xCF && bytes[2] == 0x11 && bytes[3] == 0xE0)
-                return Fail("导入失败：检测到旧版 .xls。请另存为 .xlsx，或使用「下载模板」。");
-            return Fail("导入失败：不是有效的 xlsx 文件（文件头不正确）。请用「下载模板」填写后上传 .xlsx。");
+            savePath = await _fileOp.SaveToShareAsync(excelStream, "quotation-base-import.xlsx", ct);
+            var decode = await _fileOp.DecodeFileAsync(savePath, ct);
+            bytes = await File.ReadAllBytesAsync(savePath, ct);
+
+            if (decode.Success)
+            {
+                // 解密成功后原地加密回去，保持中转目录里仍是加密态，和合同导入的处理一致
+                await _fileOp.EncodeFileAsync(savePath, ct);
+            }
+            else if (DiagnoseExcelBytes(bytes) is not null)
+            {
+                // 解密失败、且文件也不是明文 xlsx：保留现场便于排查
+                keepFile = true;
+                return Fail("解密失败：" + decode.Message + "（文件已保留：" + savePath + "）");
+            }
         }
+        catch (Exception ex)
+        {
+            return Fail("导入失败：文件写入中转目录或调用解密服务出错（" + ex.Message + "）");
+        }
+        finally
+        {
+            if (savePath is not null && !keepFile)
+            {
+                try { File.Delete(savePath); } catch { /* 临时文件，删不掉不影响导入 */ }
+            }
+        }
+
+        var diag = DiagnoseExcelBytes(bytes);
+        if (diag != null)
+            return Fail(diag);
 
         XLWorkbook wb;
         try
@@ -274,6 +305,40 @@ public class QuotationBaseExcelService
                     : $"成功导入 {imported} 条"
             };
         }
+    }
+
+    /// <summary>根据文件头判断是否为可用的 xlsx；返回 null 表示通过。</summary>
+    private static string? DiagnoseExcelBytes(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length < 4)
+            return $"导入失败：文件为空或过小（{bytes?.Length ?? 0} 字节），不是有效的 Excel。请重新「下载模板」填写后上传 .xlsx。";
+
+        // ZIP / OOXML (.xlsx)
+        if (bytes[0] == (byte)'P' && bytes[1] == (byte)'K')
+            return null;
+
+        var head = "";
+        for (var i = 0; i < Math.Min(8, bytes.Length); i++)
+            head += (i == 0 ? "" : " ") + bytes[i].ToString("X2");
+        var sizeText = $"{bytes.Length:N0} 字节";
+
+        // OLE Compound (.xls)
+        if (bytes[0] == 0xD0 && bytes[1] == 0xCF && bytes[2] == 0x11 && bytes[3] == 0xE0)
+            return $"导入失败：检测到旧版 .xls（文件头 {head}，{sizeText}）。本系统只支持 .xlsx，请用 Excel「另存为 → Excel 工作簿 (*.xlsx)」，或直接使用页面「下载模板」。";
+
+        // HTML / 网页另存
+        if (bytes[0] == (byte)'<' || (bytes.Length > 14 &&
+            System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(64, bytes.Length))
+                .Contains("<html", StringComparison.OrdinalIgnoreCase)))
+            return $"导入失败：文件内容像是网页/HTML（文件头 {head}，{sizeText}），不是 Excel。请勿把网页另存为 .xlsx，请用「下载模板」填写后上传。";
+
+        // CSV / 纯文本（常见可打印 ASCII）
+        if (bytes[0] is >= 0x20 and <= 0x7E)
+            return $"导入失败：文件看起来像 CSV/文本（文件头 {head}，{sizeText}），不是 xlsx。请用 Excel 打开后「另存为 .xlsx」，或使用「下载模板」。";
+
+        return $"导入失败：文件头不是标准 xlsx（ZIP），实际文件头 {head}，大小 {sizeText}。"
+             + "常见原因：文件被公司文档加密软件加密、文件损坏，或扩展名被手工改成 .xlsx。"
+             + "请先用「下载模板」填写后上传；若仍失败，请把上面这串文件头发给管理员确认是否被加密。";
     }
 
     private async Task<QuotationBaseListItemDto?> FindExistingAsync(

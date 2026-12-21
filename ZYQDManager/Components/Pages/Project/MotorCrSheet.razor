@@ -558,7 +558,8 @@
         _canApprove = IsLatestVersion
                       && ((Same(_head.Status, MotorFlow.CrPendingManager)
                            && await FlowSvc.HasRoleAsync(MotorFlow.RoleRdManager, _empNo)
-                           && IsAssignedToMe(_managerEmpNo))
+                           && (IsAssignedToMe(_managerEmpNo)
+                               || await FlowSvc.IsDepartmentManagerAsync(_head.ProjectGuid, _head.VersionNo, _empNo)))
                           || (Same(_head.Status, MotorFlow.CrPendingJiang)
                               && await IsFinalApproverAsync()));
 
@@ -649,7 +650,8 @@
             _canApprove = IsLatestVersion
                           && ((Same(row.Status, MotorFlow.CrPendingManager)
                                && await FlowSvc.HasRoleAsync(MotorFlow.RoleRdManager, _empNo)
-                               && IsAssignedToMe(_managerEmpNo))
+                               && (IsAssignedToMe(_managerEmpNo)
+                                   || await FlowSvc.IsDepartmentManagerAsync(row.ProjectGuid, row.VersionNo, _empNo)))
                               || (Same(row.Status, MotorFlow.CrPendingJiang)
                                   && await IsFinalApproverAsync()));
 
@@ -751,6 +753,26 @@
     /// 提交审批前先落一次库：有未保存的修改时先问一句「是否保存后提交」，
     /// 避免用户以为提交会带上页面上的改动。
     /// </summary>
+    /// <summary>
+    /// 提交前必填校验：缺项一次列全并拦住提交。只拦「提交审批」，保存草稿不受影响。
+    /// 规则见 <see cref="MotorDocRequired"/>。
+    /// </summary>
+    private async Task<bool> CheckRequiredAsync()
+    {
+        var missing = MotorDocRequired.Missing(_extra);
+        if (missing.Count == 0) return true;
+
+        const int show = 20;
+        var detail = missing.Count <= show
+            ? string.Join("、", missing)
+            : string.Join("、", missing.Take(show)) + $"，等共 {missing.Count} 项";
+        await DialogService.ShowMessageBoxAsync(
+            "必填项未填完",
+            $"以下必填项还没填，填完才能提交审批：{detail}",
+            yesText: "知道了");
+        return false;
+    }
+
     private async Task<bool> ConfirmAndSaveAsync()
     {
         if (HasUnsavedChanges)
@@ -818,6 +840,9 @@
             Notify.Show("当前没有提交权限：承认书只有项目业务员本人可以提交审批", Severity.Warning);
             return;
         }
+
+        // 一、二节参数、第四节的图、第六节包装都必须填完才能提交（保存草稿不拦）
+        if (!await CheckRequiredAsync()) return;
 
         if (!await ConfirmAndSaveAsync()) return;
 
@@ -928,7 +953,8 @@
     {
         var current = MotorNode.Normalize(_vDocs.CurrentNode);
         var options = MotorNode.All
-            .Where(x => x.Node < current)
+            // 节点 2「指派研发工程师」是提交立项单时的伴随动作，不能停留，退回时不出现在选项里
+            .Where(x => x.Node < current && x.Node != MotorNode.AssignEngineer)
             .Select(x => new MotorRejectOption(
                 x.Node,
                 MotorNode.OptionLabel(x.Node),

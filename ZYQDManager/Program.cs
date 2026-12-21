@@ -107,6 +107,27 @@ builder.Services.AddHttpClient(FileOperationOptions.HttpClientName, (sp, client)
         UseProxy = false,
         Proxy = null
     });
+builder.Services.Configure<OaApiOptions>(builder.Configuration.GetSection(OaApiOptions.SectionName));
+builder.Services.AddHttpClient(OaApiOptions.HttpClientName, (sp, client) =>
+    {
+        var opts = sp.GetRequiredService<IOptions<OaApiOptions>>().Value;
+        var baseUrl = (opts.BaseUrl ?? "").Trim().TrimEnd('/');
+        if (!string.IsNullOrEmpty(baseUrl))
+            client.BaseAddress = new Uri(baseUrl + "/");
+        client.Timeout = TimeSpan.FromMinutes(2);
+        client.DefaultRequestHeaders.ExpectContinue = false;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() =>
+    {
+        var handler = new HttpClientHandler
+        {
+            UseProxy = false,
+            Proxy = null
+        };
+        if (handler.SupportsRedirectConfiguration)
+            handler.AllowAutoRedirect = false;
+        return handler;
+    });
 builder.Services.Configure<CentralApiOptions>(builder.Configuration.GetSection(CentralApiOptions.SectionName));
 builder.Services.AddHttpClient(CentralApiOptions.HttpClientName, (sp, client) =>
     {
@@ -159,10 +180,13 @@ builder.Services.AddScoped<IUserProfileService, UserProfileService>();
 builder.Services.AddScoped<CentralUserInformationService>();
 builder.Services.AddScoped<CentralAuthService>();
 builder.Services.AddScoped<CentralUserManagementService>();
+builder.Services.AddScoped<OaDispatchService>();
 // 角色判定：统一走 JcCommonApi（ZYQDManager 系统下的 Role），不再维护本地角色成员表
 builder.Services.AddScoped<AppRoleService>();
 builder.Services.AddScoped<UserCustomerAssignService>();
 builder.Services.AddScoped<AdminNotifyService>();
+// 项目流转邮件提醒：提交给下一步处理人时发带直达链接的邮件
+builder.Services.AddScoped<ProjectTodoNotifyService>();
 builder.Services.AddScoped<ProjectListService>();
 builder.Services.AddScoped<MotorLxService>();
 // 项目模块：单据读写、流程流转、签字版落盘、Excel/PDF 导出
@@ -187,10 +211,15 @@ builder.Services.AddScoped<UserDirectoryService>();
 builder.Services.AddScoped<FileOperationService>();
 builder.Services.AddScoped<CotractBaseService>();
 builder.Services.AddScoped<ClientPaymentService>();
+builder.Services.AddScoped<ClientAliasService>();
 builder.Services.AddScoped<CrmCustomerService>();
 builder.Services.AddScoped<CotractPiExcelService>();
 builder.Services.AddScoped<LibreOfficePdfService>();
 builder.Services.AddScoped<CotractPiService>();
+builder.Services.AddScoped<DomesticContractService>();
+builder.Services.AddScoped<DomesticContractExcelService>();
+// 内销合同 PDF 的本机回退：LibreOffice 产出的 PDF 被公司加密时，改用 HTML + Edge 打印
+builder.Services.AddScoped<DomesticContractPdfService>();
 builder.Services.AddScoped<CustomsAndPackingService>();
 builder.Services.AddScoped<CustomsAndPackingExcelService>();
 builder.Services.AddScoped<SirExcelService>();
@@ -231,6 +260,22 @@ _ = Task.Run(async () =>
     catch (Exception ex)
     {
         Log.Warning(ex, "LibreOffice 后台预热失败");
+    }
+});
+
+// 员工快照对齐：CommonApi.dbo.CentralUsers（角色真源）→ 本地 T_ZYQD_Employee（姓名/部门/岗位快照），
+// 补掉注册、改角色时可能漏掉的行；单条写失败只影响快照，不影响登录。
+_ = Task.Run(async () =>
+{
+    try
+    {
+        await Task.Delay(2500);
+        using var scope = app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<UserDirectoryService>().SyncEmployeesFromCentralAsync();
+    }
+    catch (Exception ex)
+    {
+        Log.Warning(ex, "员工快照同步失败");
     }
 });
 

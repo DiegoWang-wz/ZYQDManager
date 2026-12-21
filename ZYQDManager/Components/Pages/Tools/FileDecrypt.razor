@@ -9,7 +9,7 @@
     <MudPaper Class="pa-4 fd-card" Outlined="true">
         <MudText Typo="Typo.h6" Class="mb-1">文件解密</MudText>
         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-            上传公司加密文件，调用与老系统相同的解密服务，解密后自动下载。
+            上传公司加密文件，调用 3.246 的本地文件解密接口，解密后自动下载。
         </MudText>
 
         <MudStack Spacing="2">
@@ -56,6 +56,77 @@
             }
         </MudStack>
     </MudPaper>
+
+    <MudPaper Class="pa-4 fd-card mt-4" Outlined="true">
+        <MudText Typo="Typo.h6" Class="mb-1">① 先测「文件能不能放到解密服务那边」</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+            这一步只把文件写进中转目录，不调加解密。写完后点「让 246 认一下」：
+            服务返回「解密成功」说明 246 能看到这个文件；返回「文件不存在」说明这个路径不在 246 上。
+        </MudText>
+
+        <MudStack Spacing="1" Class="mb-3">
+            <MudText Typo="Typo.caption">中转目录：@FileOp.ShareFolderPath()</MudText>
+            <MudText Typo="Typo.caption">站点所在机器：@Environment.MachineName</MudText>
+            <MudText Typo="Typo.caption">解密服务：@FileOp.Options.ResolvedBaseUrl()</MudText>
+        </MudStack>
+
+        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="fd-wrap">
+            <label class="fd-file-label">
+                <InputFile OnChange="OnProbeFileChanged" disabled="@_probeBusy"/>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.UploadFile"
+                           Disabled="_probeBusy"
+                           HtmlTag="span">
+                    选择文件
+                </MudButton>
+            </label>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Secondary"
+                       StartIcon="@Icons.Material.Filled.CloudUpload"
+                       Disabled="_probeBusy || _probeFile is null"
+                       OnClick="UploadProbeAsync">
+                @(_probeBusy ? "处理中…" : "上传到中转目录")
+            </MudButton>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Info"
+                       StartIcon="@Icons.Material.Filled.FactCheck"
+                       Disabled="_probeBusy || string.IsNullOrEmpty(_probePath)"
+                       OnClick="ProbeDecodeAsync">
+                让 246 认一下
+            </MudButton>
+            <MudButton Variant="Variant.Text"
+                       Color="Color.Error"
+                       Disabled="_probeBusy || string.IsNullOrEmpty(_probePath)"
+                       OnClick="DeleteProbeAsync">
+                删除
+            </MudButton>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.Troubleshoot"
+                       Disabled="_probeBusy"
+                       OnClick="SelfCheckAsync">
+                环境自检
+            </MudButton>
+        </MudStack>
+
+        @if (!string.IsNullOrEmpty(_probeName))
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="fd-file-alert mt-2">已选：@_probeName</MudAlert>
+        }
+
+        @if (_probeBusy)
+        {
+            <MudProgressLinear Indeterminate="true" Class="mt-2"/>
+        }
+
+        @if (!string.IsNullOrEmpty(_probeMsg))
+        {
+            <MudAlert Severity="@_probeSeverity" Dense="true" Class="fd-file-alert mt-2">
+                <div class="fd-pre">@_probeMsg</div>
+            </MudAlert>
+        }
+    </MudPaper>
 </div>
 
 <style>
@@ -80,6 +151,14 @@
         width: 100%;
         height: 100%;
     }
+    .fd-wrap { flex-wrap: wrap; }
+    .fd-pre {
+        white-space: pre-wrap;
+        word-break: break-all;
+        font-family: Consolas, ui-monospace, monospace;
+        font-size: 12px;
+        line-height: 1.5;
+    }
 </style>
 
 @code {
@@ -91,6 +170,181 @@
     private bool _busy;
     private string? _lastMsg;
     private Severity _lastSeverity = Severity.Info;
+
+    // 「上传到中转目录」联调块
+    private IBrowserFile? _probeFile;
+    private string? _probeName;
+    private bool _probeBusy;
+    private string? _probePath;
+    private string? _probeMsg;
+    private Severity _probeSeverity = Severity.Info;
+
+    private void OnProbeFileChanged(InputFileChangeEventArgs e)
+    {
+        _probeMsg = null;
+        _probePath = null;
+        var file = e.File;
+        if (file is null)
+        {
+            _probeFile = null;
+            _probeName = null;
+            return;
+        }
+
+        if (file.Size <= 0)
+        {
+            Notify.Show("文件为空", Severity.Warning);
+            _probeFile = null;
+            _probeName = null;
+            return;
+        }
+
+        if (file.Size > MaxBytes)
+        {
+            Notify.Show($"文件不能超过 {FormatSize(MaxBytes)}", Severity.Warning);
+            _probeFile = null;
+            _probeName = null;
+            return;
+        }
+
+        _probeFile = file;
+        _probeName = file.Name;
+    }
+
+    private async Task UploadProbeAsync()
+    {
+        if (_probeFile is null) return;
+        _probeBusy = true;
+        _probeMsg = null;
+        try
+        {
+            await using var stream = _probeFile.OpenReadStream(MaxBytes);
+            _probePath = await FileOp.SaveToShareAsync(stream, _probeFile.Name);
+            _probeSeverity = Severity.Success;
+            _probeMsg = $"已写入（{FormatSize(new FileInfo(_probePath).Length)}）：{_probePath}";
+        }
+        catch (Exception ex)
+        {
+            _probePath = null;
+            _probeSeverity = Severity.Error;
+            _probeMsg = "上传失败：" + ex.Message;
+        }
+        finally
+        {
+            _probeBusy = false;
+        }
+    }
+
+    private async Task ProbeDecodeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_probePath)) return;
+        _probeBusy = true;
+        try
+        {
+            var r = await FileOp.DecodeFileAsync(_probePath);
+            _probeSeverity = r.Success ? Severity.Success : Severity.Warning;
+            _probeMsg = $"解密服务返回：success={r.Success}；message={r.Message}"
+                        + (r.Encrypted.HasValue ? $"；encrypted={r.Encrypted}" : "");
+        }
+        catch (Exception ex)
+        {
+            _probeSeverity = Severity.Error;
+            _probeMsg = "调用解密服务失败：" + ex.Message;
+        }
+        finally
+        {
+            _probeBusy = false;
+        }
+    }
+
+    private Task DeleteProbeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_probePath)) return Task.CompletedTask;
+        try
+        {
+            File.Delete(_probePath);
+            _probeSeverity = Severity.Info;
+            _probeMsg = "已删除：" + _probePath;
+            _probePath = null;
+        }
+        catch (Exception ex)
+        {
+            _probeSeverity = Severity.Error;
+            _probeMsg = "删除失败：" + ex.Message;
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 环境自检：把「站点跑在哪台机器、用哪份配置、中转目录能不能写」一次列清楚，
+    /// 用来判断文件到底落在了哪台机器的哪个目录。
+    /// </summary>
+    private async Task SelfCheckAsync()
+    {
+        _probeBusy = true;
+        try
+        {
+            var lines = new List<string>();
+            var folder = FileOp.ShareFolderPath();
+            var cfgPath = Path.Combine(Env.ContentRootPath, "appsettings.json");
+            var envCfgPath = Path.Combine(Env.ContentRootPath, $"appsettings.{Env.EnvironmentName}.json");
+
+            lines.Add($"站点机器：{Environment.MachineName}");
+            lines.Add($"运行身份：{CurrentUser()}");
+            lines.Add($"运行环境：{Env.EnvironmentName}");
+            lines.Add($"内容根目录：{Env.ContentRootPath}");
+            lines.Add($"主配置：{DescribeFile(cfgPath)}");
+            lines.Add($"环境配置：{DescribeFile(envCfgPath)}");
+            lines.Add($"生效 ShareRoot：{FileOp.Options.ShareRoot}");
+            lines.Add($"生效 UploadFolder：{FileOp.Options.UploadFolder}");
+            lines.Add($"中转目录：{folder}");
+            lines.Add($"解密服务：{FileOp.Options.ResolvedBaseUrl()}");
+
+            if (folder.StartsWith("\\\\", StringComparison.Ordinal))
+                lines.Add("⚠ 中转目录是 UNC 路径：解密服务只认本机绝对路径，会报「文件不存在」");
+
+            try
+            {
+                Directory.CreateDirectory(folder);
+                var probe = Path.Combine(folder, "selfcheck-" + Guid.NewGuid().ToString("N") + ".txt");
+                await File.WriteAllTextAsync(probe, "ok");
+                var ok = File.Exists(probe) && new FileInfo(probe).Length > 0;
+                File.Delete(probe);
+                lines.Add($"目录写入：{(ok ? "可写 OK" : "写进去读不回来")}");
+            }
+            catch (Exception ex)
+            {
+                lines.Add($"目录写入：失败 {ex.GetType().Name} - {ex.Message}");
+            }
+
+            _probeSeverity = Severity.Info;
+            _probeMsg = string.Join(Environment.NewLine, lines);
+        }
+        finally
+        {
+            _probeBusy = false;
+        }
+    }
+
+    private static string DescribeFile(string path)
+    {
+        try
+        {
+            return File.Exists(path)
+                ? $"{path}（{File.GetLastWriteTime(path):yyyy-MM-dd HH:mm:ss}）"
+                : $"{path}（不存在）";
+        }
+        catch (Exception ex)
+        {
+            return $"{path}（读取失败：{ex.Message}）";
+        }
+    }
+
+    private static string CurrentUser()
+    {
+        try { return System.Security.Principal.WindowsIdentity.GetCurrent().Name; }
+        catch { return Environment.UserName; }
+    }
 
     private void OnFileChanged(InputFileChangeEventArgs e)
     {
@@ -137,14 +391,7 @@
         {
             Notify.Show("正在解密…", Severity.Info);
             await using var stream = _pending.OpenReadStream(MaxBytes);
-            var (bytes, apiMsg) = await FileOp.DecryptUploadAsync(stream, _pending.Name);
-
-            var apiHasError = !string.IsNullOrWhiteSpace(apiMsg) &&
-                              (apiMsg.Contains("Error", StringComparison.OrdinalIgnoreCase) ||
-                               apiMsg.Contains("拒绝", StringComparison.Ordinal) ||
-                               apiMsg.Contains("失败", StringComparison.Ordinal) ||
-                               apiMsg.Contains("无权限", StringComparison.Ordinal) ||
-                               apiMsg.Contains("denied", StringComparison.OrdinalIgnoreCase));
+            var (bytes, result) = await FileOp.DecryptUploadAsync(stream, _pending.Name);
 
             var downloadName = BuildDownloadName(_pending.Name);
             await JS.InvokeVoidAsync(
@@ -153,16 +400,16 @@
                 GuessContentType(downloadName),
                 Convert.ToBase64String(bytes));
 
-            if (apiHasError)
+            if (!result.Success)
             {
                 _lastSeverity = Severity.Warning;
-                _lastMsg = "文件已下载，但解密服务返回错误：" + apiMsg.Trim() + "（下载的文件可能仍是加密状态）";
+                _lastMsg = "文件已下载，但解密服务返回错误：" + result.Message.Trim() + "（下载的文件可能仍是加密状态）";
                 Notify.Show("解密服务返回错误", Severity.Warning);
             }
             else
             {
                 _lastSeverity = Severity.Success;
-                _lastMsg = "解密完成，已开始下载。" + (string.IsNullOrWhiteSpace(apiMsg) ? "" : " 服务返回：" + apiMsg.Trim());
+                _lastMsg = "解密完成，已开始下载。" + (string.IsNullOrWhiteSpace(result.Message) ? "" : " 服务返回：" + result.Message.Trim());
                 Notify.Show("解密完成", Severity.Success);
             }
         }

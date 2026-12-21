@@ -145,6 +145,10 @@ public class RemoteSheetExportService
             ["C" + Row(29)] = Field(extra, RemoteDocKeys.Esd)
         };
 
+        // 规格书模板末尾新增「其他 Other / 自定义功能」行（第 121 行）；承认书模板没有该行
+        if (!approval)
+            cells["C" + Row(88)] = Field(extra, RemoteDocKeys.CustomizableFunctions);
+
         // 三、选配配件（模板固定 4 行：A 序号 / B 零件 / C 型号 / D 示意图 / E 备注）
         for (var i = 0; i < extra.Accessories.Count && i < 4; i++)
         {
@@ -769,6 +773,12 @@ public class RemoteSheetExportService
         HeadRow(ws, "产品特殊功能 Special Function", Field(extra, RemoteDocKeys.SpecialFunction));
         HeadRow(ws, "客户特殊要求 Other Requirement", Field(extra, RemoteDocKeys.OtherRequirement));
 
+        if (!includeSampleChecks)
+        {
+            Section(ws, "⑦ 其他 Other");
+            HeadRow(ws, "自定义功能 Customizable functions", Field(extra, RemoteDocKeys.CustomizableFunctions));
+        }
+
         Section(ws, "二、产品使用工况 Product Operating Conditions");
         HeadRow(ws, "使用环境 Application", Join(Field(extra, RemoteDocKeys.UsageEnv), Field(extra, "usageOther")));
         HeadRow(ws, "IP 等级 IP Degree", Join(Field(extra, RemoteDocKeys.IpDegree), Field(extra, RemoteDocKeys.IpOther)));
@@ -949,6 +959,9 @@ public class RemoteSheetExportService
         ws.Cell(r, 3).Value = value ?? "";
         ws.Range(r, 3, r, 5).Merge();
         Body(ws.Range(r, 1, r, 5));
+        ws.Row(r).AdjustToContents();
+        if (ws.Row(r).Height < 18)
+            ws.Row(r).Height = 18;
     }
 
     private static void SubHeader(IXLWorksheet ws, params string[] cells)

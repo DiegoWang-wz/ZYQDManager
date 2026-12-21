@@ -124,6 +124,7 @@ public class CentralAuthService
         string password,
         string displayName,
         ZyqdUserInformationDto info,
+        string? registerRole = null,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_api.BaseUrl))
@@ -132,7 +133,9 @@ public class CentralAuthService
         var path = _api.Relative("auth/join-system");
         try
         {
-            var role = ZyqdDepartments.DefaultRole(info.Department);
+            var role = string.IsNullOrWhiteSpace(registerRole)
+                ? ZyqdDepartments.DefaultRole(info.Department)
+                : registerRole.Trim();
             using var resp = await _http.PostAsJsonAsync(path, new JoinSystemRequestDto
             {
                 EmpNo = empNo.Trim(),
@@ -330,6 +333,16 @@ public class CentralAuthService
         if (CanManageUsers(auth)) return true;
         if (info is null) return false;
         return info.ViewAllPacking ?? info.ViewAllCustomers;
+    }
+
+    /// <summary>
+    /// 项目管理全部项目。管理员 / 销售经理始终为 true；
+    /// 旧数据未写 ViewAllProjects 时按 false 处理，保持原来按角色/负责人过滤的范围。
+    /// </summary>
+    public bool CanViewAllProjects(StoredCentralAuth? auth, ZyqdUserInformationDto? info)
+    {
+        if (CanManageUsers(auth)) return true;
+        return info?.ViewAllProjects == true;
     }
 
     /// <summary>

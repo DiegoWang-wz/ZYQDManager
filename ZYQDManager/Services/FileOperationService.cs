@@ -1,12 +1,13 @@
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using ZYQDManager.DataDtos;
-using ZYQDManager.Utilities;
 
 namespace ZYQDManager.Services;
 
 /// <summary>
-/// 文件加解密（Development 走 240 共享盘；正式部署走 246 本机 D:\Files，见 appsettings）。
-/// EncodeFile / decodeFile / DeleteFile，参数与 EM_SunshadeDataSource.BLL.FileDecode 一致。
+/// 本地文件加解密：调用 3.246 的 FileOperation 服务（EncodeLocalFile / DecodeLocalFile），
+/// 参数只有 fileSrc（该机器上的绝对路径）+ Code，返回 { success, message, encrypted }。
+/// 因为接口是「按路径原地加解密」，待处理的文件必须先落到解密服务能访问的目录（见 FileOperation:ShareRoot）。
 /// </summary>
 public class FileOperationService
 {
@@ -21,14 +22,13 @@ public class FileOperationService
 
     public FileOperationOptions Options => _opt;
 
-    public Task<string> EncodeFileAsync(string filePath, CancellationToken ct = default)
-        => PostAsync("/FileOperation/EncodeFile", filePath, ct);
+    /// <summary>原地加密：文件已加密时服务直接返回成功，不会重复加密。</summary>
+    public Task<FileOpResult> EncodeFileAsync(string filePath, CancellationToken ct = default)
+        => PostAsync("/FileOperation/EncodeLocalFile", filePath, ct);
 
-    public Task<string> DecodeFileAsync(string filePath, CancellationToken ct = default)
-        => PostAsync("/FileOperation/decodeFile", filePath, ct);
-
-    public Task<string> DeleteFileAsync(string filePath, CancellationToken ct = default)
-        => PostAsync("/FileOperation/DeleteFile", filePath, ct);
+    /// <summary>原地解密：文件未加密时服务直接返回成功，不会报错。</summary>
+    public Task<FileOpResult> DecodeFileAsync(string filePath, CancellationToken ct = default)
+        => PostAsync("/FileOperation/DecodeLocalFile", filePath, ct);
 
     public async Task<byte[]> ReadDecryptedPdfAsync(string pdfPath, ILogger? log = null, CancellationToken ct = default)
     {
@@ -36,12 +36,13 @@ public class FileOperationService
         if (LooksLikePdf(bytes))
             return bytes;
 
-        var localMsg = await DecodeFileAsync(pdfPath, ct);
-        log?.LogInformation("本地 PDF 解密 {Path} => {Msg}", pdfPath, localMsg);
+        var local = await DecodeFileAsync(pdfPath, ct);
+        log?.LogInformation("本地 PDF 解密 {Path} => success={Success} {Msg}", pdfPath, local.Success, local.Message);
         bytes = await File.ReadAllBytesAsync(pdfPath, ct);
         if (LooksLikePdf(bytes))
             return bytes;
 
+        // 本地路径解不开（站点与解密服务不同机，或路径不在服务可见范围）时，复制到中转目录再试一次
         var sharePath = _opt.UploadFullPath("pi-" + Guid.NewGuid().ToString("N") + ".pdf");
         var dir = Path.GetDirectoryName(sharePath);
         if (!string.IsNullOrEmpty(dir))
@@ -49,11 +50,12 @@ public class FileOperationService
         File.Copy(pdfPath, sharePath, true);
         try
         {
-            var shareMsg = await DecodeFileAsync(sharePath, ct);
-            log?.LogInformation("共享盘 PDF 解密 {Path} => {Msg}", sharePath, shareMsg);
+            var share = await DecodeFileAsync(sharePath, ct);
+            log?.LogInformation("中转目录 PDF 解密 {Path} => success={Success} {Msg}", sharePath, share.Success, share.Message);
             bytes = await File.ReadAllBytesAsync(sharePath, ct);
             if (!LooksLikePdf(bytes))
-                throw new InvalidOperationException("PDF 解密后仍无法打开（可能仍被公司加密）。解密返回：" + (shareMsg ?? localMsg));
+                throw new InvalidOperationException(
+                    "PDF 解密后仍无法打开（可能仍被公司加密）。解密返回：" + (share.Message ?? local.Message));
             return bytes;
         }
         finally
@@ -70,9 +72,47 @@ public class FileOperationService
            && bytes[3] == (byte)'F';
 
     /// <summary>
-    /// 上传加密文件到共享盘 upLoad，调用老解密服务后读回字节并清理临时文件。
+    /// 只把文件写到中转目录（UploadFullPath），不做加解密，返回实际落盘的完整路径。
+    /// 用来确认「解密服务那台机器能不能看到这个文件」：路径是站点进程所在机器的路径，
+    /// 站点不在 246 时写进去的是本机目录，246 会报「文件不存在」。
     /// </summary>
-    public async Task<(byte[] Bytes, string ApiMessage)> DecryptUploadAsync(
+    public async Task<string> SaveToShareAsync(
+        Stream content,
+        string originalFileName,
+        CancellationToken ct = default)
+    {
+        if (content is null)
+            throw new InvalidOperationException("文件为空");
+
+        var safeName = SanitizeFileName(originalFileName);
+        var sharePath = _opt.UploadFullPath("upload-" + Guid.NewGuid().ToString("N") + "-" + safeName);
+        var dir = Path.GetDirectoryName(sharePath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        await using (var fs = new FileStream(sharePath, FileMode.Create, FileAccess.Write, FileShare.None))
+            await content.CopyToAsync(fs, ct);
+
+        if (!File.Exists(sharePath) || new FileInfo(sharePath).Length == 0)
+            throw new InvalidOperationException("写入中转目录失败或文件为空：" + sharePath);
+
+        return sharePath;
+    }
+
+    /// <summary>中转目录根（不含文件名），页面上直接展示，方便对照 246 上的目录。</summary>
+    public string ShareFolderPath()
+    {
+        var root = (_opt.ShareRoot ?? "").Trim();
+        var sub = (_opt.UploadFolder ?? "").Trim();
+        if (sub.Length == 0) return root;
+        return Path.Combine(root, sub);
+    }
+
+    /// <summary>
+    /// 上传的文件先写到中转目录，再让解密服务按路径原地解密，最后读回字节并清理临时文件。
+    /// 解密失败时仍然把文件原样返回，由页面提示「下载的可能是加密文件」。
+    /// </summary>
+    public async Task<(byte[] Bytes, FileOpResult Result)> DecryptUploadAsync(
         Stream content,
         string originalFileName,
         CancellationToken ct = default)
@@ -91,26 +131,30 @@ public class FileOperationService
             await content.CopyToAsync(fs, ct);
 
         if (!File.Exists(sharePath) || new FileInfo(sharePath).Length == 0)
-            throw new InvalidOperationException("上传到共享盘失败或文件为空");
+            throw new InvalidOperationException("写入中转目录失败或文件为空：" + sharePath);
 
         try
         {
             var before = await File.ReadAllBytesAsync(sharePath, ct);
-            var msg = await DecodeFileAsync(sharePath, ct);
+            var result = await DecodeFileAsync(sharePath, ct);
             var after = await File.ReadAllBytesAsync(sharePath, ct);
+
             if (after.Length == 0)
-                throw new InvalidOperationException("解密后文件为空。服务返回：" + (msg ?? ""));
+                throw new InvalidOperationException("解密后文件为空。服务返回：" + result.Message);
 
-            // 内容完全没变时给出提示，仍允许下载（可能本就未加密）
+            if (!result.Success)
+                return (after, result);
+
+            // 内容完全没变时补一句提示，仍允许下载（文件可能本来就没加密）
             if (before.Length == after.Length && before.AsSpan().SequenceEqual(after))
-                msg = (msg ?? "").Trim() + "（文件内容未变化，可能未加密或解密未生效）";
+                return (after, FileOpResult.Ok(
+                    (result.Message ?? "").Trim() + "（文件内容未变化，可能本就未加密）", result.Encrypted));
 
-            return (after, msg ?? "");
+            return (after, result);
         }
         finally
         {
             try { File.Delete(sharePath); } catch { /* ignore */ }
-            try { await DeleteFileAsync(sharePath, ct); } catch { /* ignore */ }
         }
     }
 
@@ -130,23 +174,83 @@ public class FileOperationService
         return n;
     }
 
-    private async Task<string> PostAsync(string relativePath, string filePath, CancellationToken ct)
+    /// <summary>
+    /// 新接口只要 fileSrc + Code；老接口的 saltCode 已不再发送（见 FileOperationOptions.Salt）。
+    /// </summary>
+    private async Task<FileOpResult> PostAsync(string relativePath, string filePath, CancellationToken ct)
     {
         try
         {
-            var salt = Md5Legacy.FileOperationSalt(filePath, _opt.Salt);
             using var content = new MultipartFormDataContent();
-            content.Add(new StringContent(_opt.Code), "Code");
-            content.Add(new StringContent(salt), "saltCode");
+            content.Add(new StringContent(_opt.Code ?? ""), "Code");
             content.Add(new StringContent(filePath), "fileSrc");
 
             var http = _httpFactory.CreateClient(FileOperationOptions.HttpClientName);
             using var resp = await http.PostAsync(relativePath, content, ct);
-            return await resp.Content.ReadAsStringAsync(ct);
+            var body = (await resp.Content.ReadAsStringAsync(ct)).Trim();
+
+            if (!resp.IsSuccessStatusCode)
+                return FileOpResult.Fail(
+                    $"HTTP {(int)resp.StatusCode} {body}".Trim(), transportFailed: true);
+
+            return ParseResult(body);
         }
         catch (Exception ex)
         {
-            return ex.Message;
+            return FileOpResult.Fail(ex.Message, transportFailed: true);
         }
+    }
+
+    /// <summary>
+    /// 解析 { success, message, encrypted }；服务异常时可能返回纯文本，按失败处理并把原文带出来。
+    /// </summary>
+    private static FileOpResult ParseResult(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+            return FileOpResult.Fail("解密服务返回空内容", transportFailed: true);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return FileOpResult.Fail(body, transportFailed: true);
+
+            var success = TryGet(root, "success", out var s)
+                          && s.ValueKind == JsonValueKind.True;
+
+            var message = TryGet(root, "message", out var m) && m.ValueKind == JsonValueKind.String
+                ? (m.GetString() ?? "")
+                : "";
+
+            bool? encrypted = null;
+            if (TryGet(root, "encrypted", out var e))
+            {
+                if (e.ValueKind == JsonValueKind.True) encrypted = true;
+                else if (e.ValueKind == JsonValueKind.False) encrypted = false;
+            }
+
+            return success
+                ? FileOpResult.Ok(message, encrypted)
+                : FileOpResult.Fail(message.Length == 0 ? body : message, encrypted);
+        }
+        catch (JsonException)
+        {
+            return FileOpResult.Fail(body, transportFailed: true);
+        }
+    }
+
+    private static bool TryGet(JsonElement root, string name, out JsonElement value)
+    {
+        foreach (var p in root.EnumerateObject())
+        {
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = p.Value;
+                return true;
+            }
+        }
+        value = default;
+        return false;
     }
 }

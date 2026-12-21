@@ -19,13 +19,13 @@
         </tr>
 
         <tr>
-            <td colspan="2" class="msheet-label">输入电压Input Voltage(V)</td>
+            <td colspan="2" class="msheet-label">输入电压Input Voltage(V)<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in Voltages)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.InputVoltage, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.InputVoltage, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.InputVoltage, o, e.Value is true)'/>@o.Label</label>
                     }
                     <input class="msheet-input msheet-boxed" style="max-width:180px" placeholder="其它电压"
                            value="@G(MotorDocKeys.InputVoltage + "Other")" @onchange='e => S(MotorDocKeys.InputVoltage + "Other", e)'/>
@@ -33,11 +33,11 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">额定扭矩Rated Torque(N.m)</td>
+            <td colspan="2" class="msheet-label">额定扭矩Rated Torque(N.m)<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="如 1.2" value="@G(MotorDocKeys.RatedTorque)" @onchange='e => S(MotorDocKeys.RatedTorque, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">运行速度Speed(rpm&amp;cm/s)</td>
+            <td colspan="2" class="msheet-label">运行速度Speed(rpm&amp;cm/s)<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-inline">
                     <span class="msheet-unit">出厂默认</span>
@@ -49,21 +49,21 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">额定功率Rated Power(W)</td>
+            <td colspan="2" class="msheet-label">额定功率Rated Power(W)<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="如 120" value="@G(MotorDocKeys.RatedPower)" @onchange='e => S(MotorDocKeys.RatedPower, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">运行噪音Operation Noise Based On ISO3745(dBA)</td>
+            <td colspan="2" class="msheet-label">运行噪音Operation Noise Based On ISO3745(dBA)<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="如 37" value="@G(MotorDocKeys.Noise)" @onchange='e => S(MotorDocKeys.Noise, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">遥控频率Radio Frequency</td>
+            <td colspan="2" class="msheet-label">遥控频率Radio Frequency<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in RadioFreqs)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.RadioFrequency, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.RadioFrequency, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.RadioFrequency, o, e.Value is true)'/>@o.Label</label>
                     }
                     <span class="msheet-unit">距离</span>
                     <input class="msheet-input msheet-boxed" style="max-width:90px" placeholder="米"
@@ -72,31 +72,31 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">遥控协议Protocol</td>
+            <td colspan="2" class="msheet-label">遥控协议Protocol<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in Protocols)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.Protocol, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.Protocol, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.Protocol, o, e.Value is true)'/>@o.Label</label>
                     }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">遥控技术Radio Mode</td>
+            <td colspan="2" class="msheet-label">遥控技术Radio Mode<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in RadioModes)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.RadioMode, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.RadioMode, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.RadioMode, o, e.Value is true)'/>@o.Label</label>
                     }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">RF信号 Smart Module signal receiving distance requirements</td>
+            <td colspan="2" class="msheet-label">RF信号 Smart Module signal receiving distance requirements<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-inline">
                     <span class="msheet-unit">距离distance</span>
@@ -105,25 +105,25 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">智能模块Smart Module</td>
+            <td colspan="2" class="msheet-label">智能模块Smart Module<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in SmartModules)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.SmartModule, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.SmartModule, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.SmartModule, o, e.Value is true)'/>@o.Label</label>
                     }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">功能 Function</td>
+            <td colspan="2" class="msheet-label">功能 Function<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in Functions)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.Function, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.Function, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.Function, o, e.Value is true)'/>@o.Label</label>
                     }
                     <input class="msheet-input msheet-boxed" style="max-width:220px" placeholder="其它说明"
                            value="@G("functionOther")" @onchange='e => S("functionOther", e)'/>
@@ -131,25 +131,26 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">输入电源Power Supply</td>
+            <td colspan="2" class="msheet-label">输入电源Power Supply<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in PowerSupplies)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.PowerSupply, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.PowerSupply, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.PowerSupply, o, e.Value is true)'/>@o.Label</label>
                     }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">内置锂电Internal Lithium Battery</td>
+            <td colspan="2" class="msheet-label">内置锂电Internal Lithium Battery<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
-                    <label><input type="checkbox" checked="@Has(MotorDocKeys.InternalBattery, "是 Yes")"
-                                  @onchange='e => Toggle(MotorDocKeys.InternalBattery, "是 Yes", e.Value is true)'/>是 Yes</label>
-                    <label><input type="checkbox" checked="@Has(MotorDocKeys.InternalBattery, "否 No")"
-                                  @onchange='e => Toggle(MotorDocKeys.InternalBattery, "否 No", e.Value is true)'/>否 No</label>
+                    @foreach (var o in MotorProjectOptions.YesNo)
+                    {
+                        <label><input type="checkbox" checked="@Has(MotorDocKeys.InternalBattery, o)"
+                                      @onchange='e => Toggle(MotorDocKeys.InternalBattery, o, e.Value is true)'/>@o.Label</label>
+                    }
                     <input class="msheet-input msheet-boxed" style="max-width:90px" placeholder="节数 cell"
                            value="@G("batteryCells")" @onchange='e => S("batteryCells", e)'/>
                     <input class="msheet-input msheet-boxed" style="max-width:120px" placeholder="容量 mAh"
@@ -158,20 +159,20 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">电池续航性能Battery Endurance Performance</td>
+            <td colspan="2" class="msheet-label">电池续航性能Battery Endurance Performance<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <textarea class="msheet-input" placeholder="当输入电源包含 Battery 时填写"
                           value="@G(MotorDocKeys.BatteryEndurance)" @onchange='e => S(MotorDocKeys.BatteryEndurance, e)'></textarea>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">电池类型Battery Type</td>
+            <td colspan="2" class="msheet-label">电池类型Battery Type<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in BatteryTypes)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.BatteryType, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.BatteryType, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.BatteryType, o, e.Value is true)'/>@o.Label</label>
                     }
                     <input class="msheet-input msheet-boxed" style="max-width:180px" placeholder="其它电池"
                            value="@G("batteryTypeOther")" @onchange='e => S("batteryTypeOther", e)'/>
@@ -179,7 +180,7 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">电池额定容量Battery Rated Capacity</td>
+            <td colspan="2" class="msheet-label">电池额定容量Battery Rated Capacity<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-inline">
                     <input class="msheet-input msheet-boxed" placeholder="2600" value="@G(MotorDocKeys.BatteryCapacity)" @onchange='e => S(MotorDocKeys.BatteryCapacity, e)'/>
@@ -190,19 +191,19 @@
 
         <tr><td colspan="5" class="msheet-subsec">成品电机电池续航测试 Battery Endurance Test of Finished Motor</td></tr>
         <tr>
-            <td colspan="2" class="msheet-label">负载Load</td>
+            <td colspan="2" class="msheet-label">负载Load<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="如 70% Rated Load；3.2kg" value="@G("batteryTestLoad")" @onchange='e => S("batteryTestLoad", e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">工作制Duty Cycle</td>
+            <td colspan="2" class="msheet-label">工作制Duty Cycle<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="上行 2 分钟，下降 2 分钟" value="@G("batteryTestDuty")" @onchange='e => S("batteryTestDuty", e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">运行高度Travel Height</td>
+            <td colspan="2" class="msheet-label">运行高度Travel Height<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="如 2M" value="@G("batteryTestHeight")" @onchange='e => S("batteryTestHeight", e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">充电可使用次数Operation Cycles</td>
+            <td colspan="2" class="msheet-label">充电可使用次数Operation Cycles<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-inline">
                     <input class="msheet-input msheet-boxed" placeholder="如 322" value="@G("batteryTestCycles")" @onchange='e => S("batteryTestCycles", e)'/>
@@ -212,62 +213,63 @@
         </tr>
 
         <tr>
-            <td colspan="2" class="msheet-label">充电方式Recharge port</td>
+            <td colspan="2" class="msheet-label">充电方式Recharge port<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in RechargePorts)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.RechargePort, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.RechargePort, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.RechargePort, o, e.Value is true)'/>@o.Label</label>
                     }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">兼容QC协议快充Compatible with QC fast charge</td>
+            <td colspan="2" class="msheet-label">兼容QC协议快充Compatible with QC fast charge<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
-                    <label><input type="checkbox" checked="@Has(MotorDocKeys.FastCharge, "是 YES")"
-                                  @onchange='e => Toggle(MotorDocKeys.FastCharge, "是 YES", e.Value is true)'/>是 YES</label>
-                    <label><input type="checkbox" checked="@Has(MotorDocKeys.FastCharge, "否 No")"
-                                  @onchange='e => Toggle(MotorDocKeys.FastCharge, "否 No", e.Value is true)'/>否 No</label>
+                    @foreach (var o in MotorProjectOptions.YesNo)
+                    {
+                        <label><input type="checkbox" checked="@Has(MotorDocKeys.FastCharge, o)"
+                                      @onchange='e => Toggle(MotorDocKeys.FastCharge, o, e.Value is true)'/>@o.Label</label>
+                    }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">行程头Motor Head</td>
+            <td colspan="2" class="msheet-label">行程头Motor Head<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="型号 / 供电接口" value="@G(MotorDocKeys.MotorHead)" @onchange='e => S(MotorDocKeys.MotorHead, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">输出轴Shaft</td>
+            <td colspan="2" class="msheet-label">输出轴Shaft<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="规格" value="@G(MotorDocKeys.Shaft)" @onchange='e => S(MotorDocKeys.Shaft, e)'/></td>
         </tr>
 
         <tr><td colspan="5" class="msheet-subsec">电机引出电线规格 Power Cord</td></tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材型号 / 规格</td>
+            <td colspan="2" class="msheet-label">线材型号 / 规格<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="型号" value="@G(MotorDocKeys.Cord)" @onchange='e => S(MotorDocKeys.Cord, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材认证Cord Certified</td>
+            <td colspan="2" class="msheet-label">线材认证Cord Certified<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in CordCerts)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.CordCertified, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.CordCertified, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.CordCertified, o, e.Value is true)'/>@o.Label</label>
                     }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材颜色Color</td>
+            <td colspan="2" class="msheet-label">线材颜色Color<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in CordColors)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.CordColor, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.CordColor, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.CordColor, o, e.Value is true)'/>@o.Label</label>
                     }
                     <input class="msheet-input msheet-boxed" style="max-width:160px" placeholder="其它颜色"
                            value="@G("cordColorOther")" @onchange='e => S("cordColorOther", e)'/>
@@ -275,13 +277,13 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材类型Cord Type</td>
+            <td colspan="2" class="msheet-label">线材类型Cord Type<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in CordTypes)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.CordType, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.CordType, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.CordType, o, e.Value is true)'/>@o.Label</label>
                     }
                     <input class="msheet-input msheet-boxed" style="max-width:160px" placeholder="其它类型"
                            value="@G("cordTypeOther")" @onchange='e => S("cordTypeOther", e)'/>
@@ -289,20 +291,21 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材是否带插头Cord plug</td>
+            <td colspan="2" class="msheet-label">线材是否带插头Cord plug<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
-                    <label><input type="checkbox" checked="@Has(MotorDocKeys.CordPlug, "With Plug 有")"
-                                  @onchange='e => Toggle(MotorDocKeys.CordPlug, "With Plug 有", e.Value is true)'/>With Plug 有</label>
-                    <label><input type="checkbox" checked="@Has(MotorDocKeys.CordPlug, "Without Plug 无")"
-                                  @onchange='e => Toggle(MotorDocKeys.CordPlug, "Without Plug 无", e.Value is true)'/>Without Plug 无</label>
+                    @foreach (var o in CordPlugs)
+                    {
+                        <label><input type="checkbox" checked="@Has(MotorDocKeys.CordPlug, o)"
+                                      @onchange='e => Toggle(MotorDocKeys.CordPlug, o, e.Value is true)'/>@o.Label</label>
+                    }
                     <input class="msheet-input msheet-boxed" style="max-width:260px" placeholder="有无特殊要求"
                            value="@G("cordPlugOther")" @onchange='e => S("cordPlugOther", e)'/>
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材长度Cord Length</td>
+            <td colspan="2" class="msheet-label">线材长度Cord Length<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-inline">
                     <input class="msheet-input msheet-boxed" style="max-width:110px" placeholder="长度" value="@G(MotorDocKeys.CordLength)" @onchange='e => S(MotorDocKeys.CordLength, e)'/>
@@ -313,7 +316,7 @@
         </tr>
 
         <tr>
-            <td colspan="2" class="msheet-label">外管Motor Tube</td>
+            <td colspan="2" class="msheet-label">外管Motor Tube<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-inline">
                     <span class="msheet-unit">直径</span>
@@ -327,51 +330,52 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">长度Motor Length(MM)</td>
+            <td colspan="2" class="msheet-label">长度Motor Length(MM)<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="mm" value="@G(MotorDocKeys.MotorLength)" @onchange='e => S(MotorDocKeys.MotorLength, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">产品重量Motor Weight(KG)</td>
+            <td colspan="2" class="msheet-label">产品重量Motor Weight(KG)<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="kg" value="@G(MotorDocKeys.MotorWeight)" @onchange='e => S(MotorDocKeys.MotorWeight, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">持续运行时间Protection time of continuous operation</td>
+            <td colspan="2" class="msheet-label">持续运行时间Protection time of continuous operation<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <textarea class="msheet-input" placeholder="最大连续运行时间，超过后自动停止"
                           value="@G(MotorDocKeys.ProtectionTime)" @onchange='e => S(MotorDocKeys.ProtectionTime, e)'></textarea>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">产品应用场合Application Occasions</td>
+            <td colspan="2" class="msheet-label">产品应用场合Application Occasions<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in Applications)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.Applications, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.Applications, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.Applications, o, e.Value is true)'/>@o.Label</label>
                     }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">丝印或镭雕图纸 Surface printing drawing</td>
+            <td colspan="2" class="msheet-label">丝印或镭雕图纸 Surface printing drawing<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
-                    <label><input type="checkbox" checked="@Has(MotorDocKeys.SurfacePrint, "有 YES")"
-                                  @onchange='e => Toggle(MotorDocKeys.SurfacePrint, "有 YES", e.Value is true)'/>有 YES</label>
-                    <label><input type="checkbox" checked="@Has(MotorDocKeys.SurfacePrint, "无 None")"
-                                  @onchange='e => Toggle(MotorDocKeys.SurfacePrint, "无 None", e.Value is true)'/>无 None</label>
+                    @foreach (var o in SurfacePrints)
+                    {
+                        <label><input type="checkbox" checked="@Has(MotorDocKeys.SurfacePrint, o)"
+                                      @onchange='e => Toggle(MotorDocKeys.SurfacePrint, o, e.Value is true)'/>@o.Label</label>
+                    }
                 </div>
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">认证要求Certification Requirements</td>
+            <td colspan="2" class="msheet-label">认证要求Certification Requirements<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in Certifications)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.Certification, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.Certification, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.Certification, o, e.Value is true)'/>@o.Label</label>
                     }
                     <input class="msheet-input msheet-boxed" style="max-width:200px" placeholder="其它（注明具体要求）"
                            value="@G("certificationOther")" @onchange='e => S("certificationOther", e)'/>
@@ -379,15 +383,15 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">质保期限Warranty Period</td>
+            <td colspan="2" class="msheet-label">质保期限Warranty Period<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="如 3 年" value="@G(MotorDocKeys.Warranty)" @onchange='e => S(MotorDocKeys.Warranty, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">产品特殊功能Special function</td>
+            <td colspan="2" class="msheet-label">产品特殊功能Special function<span class="msheet-req">*</span></td>
             <td colspan="3"><textarea class="msheet-input" value="@G(MotorDocKeys.SpecialFunction)" @onchange='e => S(MotorDocKeys.SpecialFunction, e)'></textarea></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">客户特殊要求OtherRequirement</td>
+            <td colspan="2" class="msheet-label">客户特殊要求OtherRequirement<span class="msheet-req">*</span></td>
             <td colspan="3"><textarea class="msheet-input" value="@G(MotorDocKeys.OtherRequirement)" @onchange='e => S(MotorDocKeys.OtherRequirement, e)'></textarea></td>
         </tr>
 
@@ -397,13 +401,13 @@
             <td colspan="3" class="msheet-subsec msheet-center">参数说明 Parameter Description</td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">使用环境Application</td>
+            <td colspan="2" class="msheet-label">使用环境Application<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in UsageEnvs)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.UsageEnv, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.UsageEnv, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.UsageEnv, o, e.Value is true)'/>@o.Label</label>
                     }
                     <input class="msheet-input msheet-boxed" style="max-width:240px" placeholder="注明具体环境"
                            value="@G("usageOther")" @onchange='e => S("usageOther", e)'/>
@@ -411,13 +415,13 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">IP等级IP Degree</td>
+            <td colspan="2" class="msheet-label">IP等级IP Degree<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in IpLevels)
                     {
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.IpDegree, o)"
-                                      @onchange='e => Toggle(MotorDocKeys.IpDegree, o, e.Value is true)'/>@o</label>
+                                      @onchange='e => Toggle(MotorDocKeys.IpDegree, o, e.Value is true)'/>@o.Label</label>
                     }
                     <input class="msheet-input msheet-boxed" style="max-width:180px" placeholder="其它等级"
                            value="@G("ipOther")" @onchange='e => S("ipOther", e)'/>
@@ -425,27 +429,27 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">工作温度 Working Temperature</td>
+            <td colspan="2" class="msheet-label">工作温度 Working Temperature<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="如 -10℃ ~ +55℃" value="@G(MotorDocKeys.WorkingTemp)" @onchange='e => S(MotorDocKeys.WorkingTemp, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">静电防护等级 ESD Protection Level</td>
+            <td colspan="2" class="msheet-label">静电防护等级 ESD Protection Level<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" value="@G(MotorDocKeys.Esd)" @onchange='e => S(MotorDocKeys.Esd, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">客户配套件 customer matching parts</td>
+            <td colspan="2" class="msheet-label">客户配套件 customer matching parts<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" value="@G(MotorDocKeys.CustomerParts)" @onchange='e => S(MotorDocKeys.CustomerParts, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">客户组装接口尺寸 Customer assembly interface dimensions</td>
+            <td colspan="2" class="msheet-label">客户组装接口尺寸 Customer assembly interface dimensions<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="可在第四部分附图" value="@G(MotorDocKeys.InterfaceDim)" @onchange='e => S(MotorDocKeys.InterfaceDim, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">客户使用载荷 Customer usage load</td>
+            <td colspan="2" class="msheet-label">客户使用载荷 Customer usage load<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" value="@G(MotorDocKeys.CustomerLoad)" @onchange='e => S(MotorDocKeys.CustomerLoad, e)'/></td>
         </tr>
 
-        <tr><td colspan="5" class="msheet-sec">三、选配配件 Optional Accessories</td></tr>
+        <tr><td colspan="5" class="msheet-sec">三、选配配件 Optional Accessories<span class="msheet-opt">选填 Optional</span></td></tr>
         <tr>
             <td class="msheet-subsec msheet-center">序号 No.</td>
             <td class="msheet-subsec msheet-center">零件 Component</td>
@@ -492,7 +496,7 @@
 
         <tr><td colspan="5" class="msheet-sec">四、产品尺寸图 Product Dimension Drawing</td></tr>
         <tr>
-            <td colspan="5" class="msheet-label">外形尺寸图 Overall Dimension Drawing</td>
+            <td colspan="5" class="msheet-label">外形尺寸图 Overall Dimension Drawing<span class="msheet-req">*</span></td>
         </tr>
         @{
             var overall = G(MotorDocKeys.OverallDrawing);
@@ -523,7 +527,7 @@
             }
         </td></tr>
         <tr>
-            <td colspan="5" class="msheet-label">电控系统图Electrical Control System Diagram</td>
+            <td colspan="5" class="msheet-label">电控系统图Electrical Control System Diagram<span class="msheet-req">*</span></td>
         </tr>
         @{
             var control = G(MotorDocKeys.ControlDiagram);
@@ -554,7 +558,7 @@
             }
         </td></tr>
 
-        <tr><td colspan="5" class="msheet-sec">五、产品附件 Production Accessories</td></tr>
+        <tr><td colspan="5" class="msheet-sec">五、产品附件 Production Accessories<span class="msheet-opt">选填 Optional</span></td></tr>
         <tr>
             <td class="msheet-subsec msheet-center">序号 No.</td>
             <td class="msheet-subsec msheet-center">零件 Component</td>
@@ -599,7 +603,7 @@
             </tr>
         }
 
-        <tr><td colspan="5" class="msheet-sec">六、包装 Package</td></tr>
+        <tr><td colspan="5" class="msheet-sec">六、包装 Package<span class="msheet-req">* 每行尺寸 / 材质 / 内含数量必填</span></td></tr>
         <tr>
             <td class="msheet-subsec msheet-center">项目 Item</td>
             <td class="msheet-subsec msheet-center">示意图 Drawing</td>
@@ -642,7 +646,7 @@
             </tr>
         }
 
-        <tr><td colspan="5" class="msheet-sec">七、产品操作说明 Product Operating Instructions</td></tr>
+        <tr><td colspan="5" class="msheet-sec">七、产品操作说明 Product Operating Instructions<span class="msheet-opt">选填 Optional</span></td></tr>
         @foreach (var item in OpRows)
         {
             if (item.Section)
@@ -660,6 +664,17 @@
                 </tr>
             }
         }
+        @if (ShowOtherSection)
+        {
+            <tr><td colspan="5" class="msheet-sec">⑨ 其他 Other<span class="msheet-opt">选填 Optional</span></td></tr>
+            <tr>
+                <td colspan="2" class="msheet-label">自定义功能Customizable functions<span class="msheet-opt">选填 Optional</span></td>
+                <td colspan="3">
+                    <textarea class="msheet-input" value="@G(MotorDocKeys.CustomizableFunctions)"
+                              @onchange='e => S(MotorDocKeys.CustomizableFunctions, e)'></textarea>
+                </td>
+            </tr>
+        }
         </tbody>
     </table>
 </div>
@@ -669,6 +684,9 @@
 
     /// <summary>是否可编辑：只读页不渲染上传/删除按钮，没图的位置直接留空。</summary>
     [Parameter] public bool Editable { get; set; } = true;
+
+    /// <summary>规格书（非承认书）才显示末尾「其他 Other / 自定义功能」一节。</summary>
+    [Parameter] public bool ShowOtherSection { get; set; }
 
     private string? G(string key) => Extra.Fields.TryGetValue(key, out var v) ? v : null;
 
@@ -710,22 +728,22 @@
         clear(null);
     }
 
-    private bool Has(string key, string option)
+    private bool Has(string key, MotorProjectOption option)
     {
         var v = G(key);
         if (string.IsNullOrWhiteSpace(v)) return false;
         return v.Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim())
-            .Any(x => string.Equals(x, option, StringComparison.OrdinalIgnoreCase));
+            .Any(x => MotorProjectOptions.Same(x, option));
     }
 
-    private void Toggle(string key, string option, bool on)
+    private void Toggle(string key, MotorProjectOption option, bool on)
     {
         var set = (G(key) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim())
-            .Where(x => x.Length > 0)
+            .Where(x => x.Length > 0 && !MotorProjectOptions.Same(x, option))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (on) set.Add(option); else set.Remove(option);
+        if (on) set.Add(option.Value);
         SetValue(key, set.Count == 0 ? null : string.Join(",", set));
     }
 
@@ -738,31 +756,24 @@
         else Extra.Operations[code] = v!;
     }
 
-    private static readonly string[] Voltages = ["5V", "8.4V", "12V", "24V", "110V", "230V", "100-240V"];
-    private static readonly string[] RadioFreqs = ["433.92 MHz", "447.x MHz", "868.x MHz"];
-    private static readonly string[] Protocols = ["Standard", "Customized"];
-    private static readonly string[] RadioModes = ["单向 Single-way", "双向 Bi-directional"];
-    private static readonly string[] SmartModules = ["None", "ZigBee 3.0", "Bluetooth", "Matter", "Wi-Fi", "Matter/Bluetooth"];
-    private static readonly string[] Functions = ["None", "RS485", "Dry Contact", "Others"];
-    private static readonly string[] PowerSupplies =
-    [
-        "AC 110V/60Hz", "AC 230V/50Hz", "AC 100-240V", "Adapter",
-        "Li-ion Battery 2 cells", "Li-ion Battery 3 cells", "Li-ion Battery 4 cells"
-    ];
-    private static readonly string[] BatteryTypes = ["锂电池 Li-ion", "镍氢电池 Ni-MH", "其它 Other"];
-    private static readonly string[] RechargePorts = ["None", "Micro-USB", "Type-C", "JST Plug"];
-    private static readonly string[] CordCerts = ["UL", "VDE", "CCC"];
-    private static readonly string[] CordColors = ["Black", "White", "Grey", "Others"];
-    private static readonly string[] CordTypes = ["2-core wire", "3-core wire", "4-core wire", "5-core wire", "Others"];
-    private static readonly string[] Applications =
-    [
-        "卷帘 Roller shade", "蜂巢帘 Honeycomb Shade", "香格里拉帘 Shangri-la Blinds",
-        "罗马帘 Roman Shade", "木百叶帘 Wooden Venetian Blinds", "斑马帘 Zebra Shade",
-        "遮阳篷 Ceiling Blinds", "铝百叶帘 Aluminum Venetian Blinds", "投影屏 Projection screen", "开合帘 Curtain"
-    ];
-    private static readonly string[] Certifications = ["CE", "UL", "KC", "FCC", "其它 Other"];
-    private static readonly string[] UsageEnvs = ["室内 Indoor", "室外 Outdoor", "特殊环境 Special"];
-    private static readonly string[] IpLevels = ["IP40", "IP44", "IP45", "IP66"];
+    private static readonly IReadOnlyList<MotorProjectOption> Voltages = MotorProjectOptions.Voltages;
+    private static readonly IReadOnlyList<MotorProjectOption> RadioFreqs = MotorProjectOptions.RadioFrequencies;
+    private static readonly IReadOnlyList<MotorProjectOption> Protocols = MotorProjectOptions.Protocols;
+    private static readonly IReadOnlyList<MotorProjectOption> RadioModes = MotorProjectOptions.RadioTechnologies;
+    private static readonly IReadOnlyList<MotorProjectOption> SmartModules = MotorProjectOptions.SmartModules;
+    private static readonly IReadOnlyList<MotorProjectOption> Functions = MotorProjectOptions.Functions;
+    private static readonly IReadOnlyList<MotorProjectOption> PowerSupplies = MotorProjectOptions.InputPowers;
+    private static readonly IReadOnlyList<MotorProjectOption> BatteryTypes = MotorProjectOptions.BatteryTypes;
+    private static readonly IReadOnlyList<MotorProjectOption> RechargePorts = MotorProjectOptions.ChargePorts;
+    private static readonly IReadOnlyList<MotorProjectOption> CordPlugs = MotorProjectOptions.CordPlugs;
+    private static readonly IReadOnlyList<MotorProjectOption> SurfacePrints = MotorProjectOptions.SurfacePrints;
+    private static readonly IReadOnlyList<MotorProjectOption> CordCerts = MotorProjectOptions.CordCerts;
+    private static readonly IReadOnlyList<MotorProjectOption> CordColors = MotorProjectOptions.CordColors;
+    private static readonly IReadOnlyList<MotorProjectOption> CordTypes = MotorProjectOptions.CordTypes;
+    private static readonly IReadOnlyList<MotorProjectOption> Applications = MotorProjectOptions.Applications;
+    private static readonly IReadOnlyList<MotorProjectOption> Certifications = MotorProjectOptions.Certifications;
+    private static readonly IReadOnlyList<MotorProjectOption> UsageEnvs = MotorProjectOptions.UsageEnvs;
+    private static readonly IReadOnlyList<MotorProjectOption> IpLevels = MotorProjectOptions.IpLevels;
 
     private static readonly (string Code, string Label, bool Section)[] OpRows =
     [

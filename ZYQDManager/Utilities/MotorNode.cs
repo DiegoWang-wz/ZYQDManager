@@ -211,6 +211,19 @@ public static class MotorNode
         return node > Archived ? Archived : node;
     }
 
+    /// <summary>
+    /// 流程真正能「停住」的节点：2/4/8 是提交时的伴随动作，正常不会停在这些节点上。
+    /// 历史数据里若停在 2（退回时选了「指派研发工程师」），按它前面那个可停留节点（1）处理，
+    /// 保证「立项单编写中」的文案、页面锁定、待办归属三处口径一致。
+    /// </summary>
+    public static int NormalizeResting(int node) => Normalize(node) switch
+    {
+        AssignEngineer => LxCreate,
+        GgSubmit => GgWrite,
+        CrSubmit => CrWrite,
+        var n => n
+    };
+
     /// <summary>节点对应的主单据类型（LX / GG / CR），用于跳转。</summary>
     public static string DocKind(int node) => Normalize(node) switch
     {

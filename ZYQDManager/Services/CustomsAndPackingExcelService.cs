@@ -27,20 +27,30 @@ public class CustomsAndPackingExcelService
         string MissingField,
         int? BaseId);
 
+    /// <summary>按客户+物料取合同基础当前的铭牌图片与类型，作为统一数据源。</summary>
+    private sealed record NameplateInfo(
+        int? BaseId, string? Url1, string? Type1, string? Url2, string? Type2);
+
+    private static string? CleanImageUrl(string? url)
+        => LegacyFileUrl.IsBlankOrPlaceholder(url) ? null : url;
+
     private readonly IWebHostEnvironment _env;
     private readonly IHttpClientFactory _httpFactory;
     private readonly SqlServerDbContext _db;
+    private readonly CotractBaseService _base;
     private readonly string _imageBase;
 
     public CustomsAndPackingExcelService(
         IWebHostEnvironment env,
         IHttpClientFactory httpFactory,
         SqlServerDbContext db,
+        CotractBaseService baseService,
         IOptions<LegacyFilesOptions> legacyFiles)
     {
         _env = env;
         _httpFactory = httpFactory;
         _db = db;
+        _base = baseService;
         _imageBase = legacyFiles.Value.ResolvedBaseUrl();
     }
 
@@ -54,6 +64,7 @@ public class CustomsAndPackingExcelService
         if (lists.Count == 0)
             throw new InvalidOperationException("装箱单无数据，请先保存");
 
+        await _base.ApplyPackingBasicDataAsync(lists, ct);
         var missingSap = lists.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.SAP_order_NO));
         if (missingSap is not null)
         {
@@ -96,6 +107,7 @@ public class CustomsAndPackingExcelService
         }
 
         using var ms = new MemoryStream();
+        ws.SheetView.ZoomScale = 60;
         wb.SaveAs(ms);
         // ClosedXML 会丢掉 dxfs，若仍保留 tableStyles，Excel 会提示“内容有问题”
         var bytes = StripOrphanTableStyles(ms.ToArray());
@@ -334,12 +346,12 @@ public class CustomsAndPackingExcelService
         const int dataNpoi = 3; // Excel row 4
         EnsureRows(ws, dataNpoi + 1, lists.Count);
 
-        Set(ws, 1, 9, (main.delivery_time ?? "").Replace("-", "/", StringComparison.Ordinal));
-        Set(ws, 1, 11, main.Trade_Term);
-        Set(ws, 1, 13, main.encasement_method);
-        Set(ws, 1, 17, main.Box_type_quantity);
-        Set(ws, 1, 23, main.packing_list_type);
-        Set(ws, 1, 29, main.Shipping_method);
+        Set(ws, 1, 11, (main.delivery_time ?? "").Replace("-", "/", StringComparison.Ordinal));
+        Set(ws, 1, 13, main.Trade_Term);
+        Set(ws, 1, 15, main.encasement_method);
+        Set(ws, 1, 19, main.Box_type_quantity);
+        Set(ws, 1, 25, main.packing_list_type);
+        Set(ws, 1, 31, main.Shipping_method);
 
         var title = BuildTitle(main, lists);
         var typeMap = await LoadNameplateTypeMapAsync(lists, ct);
@@ -361,9 +373,9 @@ public class CustomsAndPackingExcelService
             SetText(ws, r, 4, item.Client_poNo);
             Set(ws, r, 5, item.materialModel);
             // G/H/I/J：铭牌1、类型1、铭牌2、类型2；其后列整体 +2
-            var (npType1, npType2) = LookupNameplateTypes(typeMap, item);
-            PutNameplate(ws, images, item.nameplate_url, r, 6, npType1, 7);
-            PutNameplate(ws, images, item.nameplate_url2, r, 8, npType2, 9);
+            var (npUrl1, npType1, npUrl2, npType2) = LookupNameplate(typeMap, item);
+            PutNameplate(ws, images, npUrl1, r, 6, npType1, 7);
+            PutNameplate(ws, images, npUrl2, r, 8, npType2, 9);
             Set(ws, r, 10, item.SAP_order_NO);
             Set(ws, r, 11, item.materialNo);
             Set(ws, r, 12, item.materialName);
@@ -380,7 +392,7 @@ public class CustomsAndPackingExcelService
             Set(ws, r, 32, item.Shipping_heads_up);
             Set(ws, r, 33, item.PIcotract_code);
             Set(ws, r, 34, item.PI_Material_Name);
-            Set(ws, r, 35, item.sample_type);
+            Set(ws, r, 35, CustomsAndPackingService.NormalizeSampleType(item.sample_type));
         }
 
         var totalRow = dataNpoi + lists.Count;
@@ -489,9 +501,9 @@ public class CustomsAndPackingExcelService
             Set(ws, r, 5, item.materialModel);
             Set(ws, r, 6, item.SAP_order_NO);
             // H/I/J/K：铭牌1、类型1、铭牌2、类型2；其后物料列整体 +2
-            var (npType1, npType2) = LookupNameplateTypes(typeMap, item);
-            PutNameplate(ws, images, item.nameplate_url, r, 7, npType1, 8);
-            PutNameplate(ws, images, item.nameplate_url2, r, 9, npType2, 10);
+            var (npUrl1, npType1, npUrl2, npType2) = LookupNameplate(typeMap, item);
+            PutNameplate(ws, images, npUrl1, r, 7, npType1, 8);
+            PutNameplate(ws, images, npUrl2, r, 9, npType2, 10);
             Set(ws, r, 11, item.materialNo);
             Set(ws, r, 12, item.materialName);
             Set(ws, r, 13, Num(item.qty));
@@ -569,6 +581,7 @@ public class CustomsAndPackingExcelService
             .Where(x => x.DocumentGuid == documentGuid && x.deleteSigh != "X")
             .OrderBy(x => x.Id)
             .ToListAsync(ct);
+        await _base.ApplyPackingBasicDataAsync(lists, ct);
         return await FindMissingNameplateTypesAsync(lists, ct);
     }
 
@@ -583,17 +596,19 @@ public class CustomsAndPackingExcelService
         {
             var key = NameplateTypeKey(item.ClientNo, item.materialNo);
             map.TryGetValue(key, out var info);
+            if (info is null) continue;
             var client = (item.ClientNo ?? "").Trim();
             var mat = (item.materialNo ?? "").Trim();
 
-            if (HasUrl(item.nameplate_url) && string.IsNullOrWhiteSpace(info.Type1))
+            // 以合同基础当前图片为准，装箱明细里残留的旧图片路径不再触发缺类型
+            if (HasUrl(info.Url1) && string.IsNullOrWhiteSpace(info.Type1))
             {
                 var sig = key + "|1";
                 if (seen.Add(sig))
                     issues.Add(new NameplateTypeExportIssue(client, mat, "铭牌1类型", info.BaseId));
             }
 
-            if (HasUrl(item.nameplate_url2) && string.IsNullOrWhiteSpace(info.Type2))
+            if (HasUrl(info.Url2) && string.IsNullOrWhiteSpace(info.Type2))
             {
                 var sig = key + "|2";
                 if (seen.Add(sig))
@@ -615,28 +630,37 @@ public class CustomsAndPackingExcelService
         return "有铭牌图片但未维护铭牌类型，请先到合同基础数据补全：\n" + string.Join("\n", lines);
     }
 
-    /// <summary>按客户+物料从合同基础批量取铭牌类型。</summary>
-    private async Task<Dictionary<string, (int? BaseId, string? Type1, string? Type2)>> LoadNameplateTypeMapAsync(
+    /// <summary>按客户+物料从合同基础批量取铭牌图片和类型。</summary>
+    private async Task<Dictionary<string, NameplateInfo>> LoadNameplateTypeMapAsync(
         List<ZyqdCustomsAndPackingModel> lists, CancellationToken ct)
     {
         var clientNos = lists.Select(x => (x.ClientNo ?? "").Trim()).Where(x => x.Length > 0).Distinct().ToList();
         var matNos = lists.Select(x => (x.materialNo ?? "").Trim()).Where(x => x.Length > 0).Distinct().ToList();
         if (clientNos.Count == 0 || matNos.Count == 0)
-            return new Dictionary<string, (int?, string?, string?)>(StringComparer.OrdinalIgnoreCase);
+            return new Dictionary<string, NameplateInfo>(StringComparer.OrdinalIgnoreCase);
 
         var rows = await _db.CotractBases.AsNoTracking()
             .Where(x => x.ClientNo != null && x.materialNo != null
                         && clientNos.Contains(x.ClientNo) && matNos.Contains(x.materialNo)
                         && (x.deleteSigh == null || x.deleteSigh != "X"))
-            .Select(x => new { x.Id, x.ClientNo, x.materialNo, x.nameplate_type, x.nameplate_type2 })
+            .Select(x => new
+            {
+                x.Id, x.ClientNo, x.materialNo,
+                x.nameplate_url, x.nameplate_url2, x.nameplate_type, x.nameplate_type2
+            })
             .ToListAsync(ct);
 
-        var map = new Dictionary<string, (int?, string?, string?)>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, NameplateInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in rows)
         {
             var key = NameplateTypeKey(r.ClientNo, r.materialNo);
             if (key.Length == 0 || map.ContainsKey(key)) continue;
-            map[key] = (r.Id, NameplateTypes.Normalize(r.nameplate_type), NameplateTypes.Normalize(r.nameplate_type2));
+            map[key] = new NameplateInfo(
+                r.Id,
+                CleanImageUrl(r.nameplate_url),
+                NameplateTypes.Normalize(r.nameplate_type),
+                CleanImageUrl(r.nameplate_url2),
+                NameplateTypes.Normalize(r.nameplate_type2));
         }
 
         return map;
@@ -649,13 +673,14 @@ public class CustomsAndPackingExcelService
         return c.Length == 0 || m.Length == 0 ? "" : c + "\u001f" + m;
     }
 
-    private static (string? Type1, string? Type2) LookupNameplateTypes(
-        Dictionary<string, (int? BaseId, string? Type1, string? Type2)> map, ZyqdCustomsAndPackingModel item)
+    private static (string? Url1, string? Type1, string? Url2, string? Type2) LookupNameplate(
+        Dictionary<string, NameplateInfo> map, ZyqdCustomsAndPackingModel item)
     {
         var key = NameplateTypeKey(item.ClientNo, item.materialNo);
-        if (key.Length > 0 && map.TryGetValue(key, out var t))
-            return (t.Type1, t.Type2);
-        return (null, null);
+        if (key.Length > 0 && map.TryGetValue(key, out var info))
+            return (info.Url1, info.Type1, info.Url2, info.Type2);
+        // 合同基础没有对应行时，保留装箱明细原有图片，避免老数据丢图
+        return (CleanImageUrl(item.nameplate_url), null, CleanImageUrl(item.nameplate_url2), null);
     }
 
     /// <summary>写铭牌图（无图写「无」）及对应类型（无图不写类型）。</summary>

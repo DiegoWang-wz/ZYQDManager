@@ -42,7 +42,8 @@
                                DateChanged="OnGoodsReadyChanged"
                                Label="货好时间"
                                DateFormat="yyyy-MM-dd"
-                               Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
+                               TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                               Culture="@ChineseMudLocalizer.DateCulture"
                                Variant="Variant.Outlined"
                                Margin="Margin.Dense"
                                Editable="true"
@@ -68,7 +69,7 @@
                         <MudSelectItem Value="@o">@o</MudSelectItem>
                     }
                 </MudSelect>
-                <MudSelect T="string" Value="@(_header.Box_type_quantity ?? "")" ValueChanged="OnBoxTypeChanged" Label="箱型箱量" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="_busy">
+                <MudSelect T="string" Value="@(_header.Box_type_quantity ?? "")" ValueChanged="OnBoxTypeChanged" Label="箱型" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="_busy">
                     <MudSelectItem Value="@BoxTypeBlank">&nbsp;</MudSelectItem>
                     @foreach (var o in BoxTypeOptions)
                     {
@@ -174,34 +175,36 @@
                     <MudTh>客户外箱标识</MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Client_poNo">客户PO号</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialModel">客户型号</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.SAP_order_NO">SAP订单*</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.SAP_order_NO">SAP订单号</MudTableSortLabel></MudTh>
                     <MudTh>铭牌1</MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.nameplate_type">铭牌1类型</MudTableSortLabel></MudTh>
                     <MudTh>铭牌2</MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.nameplate_type2">铭牌2类型</MudTableSortLabel></MudTh>
-                    <MudTh Class="cpk-sticky-l1"><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialNo">物料号</MudTableSortLabel></MudTh>
-                    <MudTh Class="cpk-sticky-l2"><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialName">物料名</MudTableSortLabel></MudTh>
+                    <MudTh Class="cpk-sticky-l1"><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialNo">SAP物料代码</MudTableSortLabel></MudTh>
+                    <MudTh Class="cpk-sticky-l2"><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialName">物料名称</MudTableSortLabel></MudTh>
                     <MudTh Class="cpk-sticky-l3"><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.qty">数量</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Packing_method">打包方式</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Packing_method_unit">打包单位</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Packing_method_unit">打包方式单位</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.box_qty">箱数</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.var1">尾箱量</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.var1">尾箱装箱量</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Carton_Size">纸箱尺寸</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Pallet_Size">托盘尺寸</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.palletizing_method">打托方式</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.palletizing_method_unit">打托单位</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Pallet_Size">整托尺寸</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.palletizing_method">整托打托方式</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.palletizing_method_unit">打托方式单位</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Pallet_qty">整托数</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.var3">不足托箱</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.var3">不足托箱数</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.var2">尾托尺寸</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.var4">尾托打托</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.var4">尾托打托方式</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Net_weight">净重</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.gross_weight">毛重</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.total_Net_weight">总净重</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.total_gross_weight">总毛重</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Pallet_weight">托重</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Pallet_weight">托盘重量</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.volume">体积</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Pallet_code">托盘编号</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.emit">散发</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.sample_type">收费样品/免费品</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.packing_unit">包装单位</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.var7">行类型</MudTableSortLabel></MudTh>
                     <MudTh Class="cpk-sticky-ops">操作</MudTh>
                 </HeaderContent>
@@ -242,18 +245,33 @@
                         <CpkFitText Value="@line.nameplate_type2" ReadOnly="true" MinChars="4"/>
                     </MudTd>
                     <MudTd Class="cpk-sticky-l1">
-                        <div class="cpk-sticky-clip">
-                            <CpkFitText Value="@line.materialNo" ReadOnly="true"/>
+                        <div class="cpk-sticky-clip cpk-multiline-clip">
+                            @if (line.BaseId > 0)
+                            {
+                                <a class="cpk-mat-link"
+                                   href="@($"/contract-base/{line.BaseId}")"
+                                   @onclick:preventDefault
+                                   @onclick="@(async () => await TabNav.OpenAsync($"/contract-base/{line.BaseId}"))">
+                                    <div class="cpk-mat-text">@line.materialNo</div>
+                                </a>
+                            }
+                            else
+                            {
+                                <div class="cpk-mat-text">@line.materialNo</div>
+                            }
                         </div>
                     </MudTd>
                     <MudTd Class="cpk-sticky-l2">
-                        <div class="cpk-sticky-clip">
-                            <CpkFitText Value="@line.materialName" ReadOnly="true" MinChars="8"/>
+                        <div class="cpk-sticky-clip cpk-multiline-clip">
+                            <div class="cpk-mat-text">@line.materialName</div>
                         </div>
                     </MudTd>
                     <MudTd Class="cpk-sticky-l3">
                         <div class="cpk-sticky-clip">
-                            <CpkFitNum Value="line.qty" ValueChanged="v => OnLineChanged(line, () => line.qty = v)" Disabled="_busy"/>
+                            <CpkFitNum Value="line.qty" ValueChanged="v => OnLineChanged(line, () => line.qty = v)"
+                                       Disabled="_busy" ReadOnly="line.QtyLocked"
+                                       CssClass="@(line.QtyLocked ? "cpk-qty-locked" : null)"
+                                       Title="@(line.QtyLocked ? "报关PI生成的数量不可直接修改；请修改报关PI数量后重新生成装箱单" : null)"/>
                         </div>
                     </MudTd>
                     <MudTd>
@@ -344,6 +362,21 @@
                                     Disabled="_busy"/>
                     </MudTd>
                     <MudTd>
+                        <MudSelect T="string" Value="@(line.sample_type ?? "")"
+                                   ValueChanged="v => OnLineChanged(line, () => line.sample_type = v)"
+                                   Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense"
+                                   Disabled="_busy">
+                            <MudSelectItem Value="@("")">&nbsp;</MudSelectItem>
+                            <MudSelectItem Value="@("收费样品")">收费样品</MudSelectItem>
+                            <MudSelectItem Value="@("免费品")">免费品</MudSelectItem>
+                        </MudSelect>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitText Value="@line.packing_unit"
+                                    ValueChanged="v => OnLineChanged(line, () => line.packing_unit = v)"
+                                    Disabled="_busy"/>
+                    </MudTd>
+                    <MudTd>
                         @(line.var7 ?? "原始行")
                         @if (!string.IsNullOrWhiteSpace(line.var8))
                         {
@@ -403,6 +436,8 @@
                     <MudTd><CpkFitNum Value="_header.all_volume" ReadOnly="true"/></MudTd>
                     <MudTd></MudTd>
                     <MudTd><CpkFitText Value="@(_header.all_emit ?? "0")" ReadOnly="true"/></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
                     <MudTd></MudTd>
                     <MudTd Class="cpk-sticky-ops"></MudTd>
                 </FooterContent>
@@ -632,8 +667,8 @@
     }
     /* 横滑固定列：宽度用 px 锁死，left/right 与宽度一致，避免重叠 */
     .cpk-line-table {
-        --cpk-l1-w: 108px;
-        --cpk-l2-w: 168px;
+        --cpk-l1-w: 160px;
+        --cpk-l2-w: 220px;
         --cpk-l3-w: 72px;
         /* 拆分+删除两个 Size.Small 按钮约需 88px，72 会被撑破导致 sticky 白条错位 */
         --cpk-ops-w: 88px;
@@ -677,6 +712,38 @@
         overflow: hidden;
         margin-left: auto;
         margin-right: auto;
+    }
+    .cpk-line-table .mud-table-cell .cpk-multiline-clip {
+        overflow: visible;
+    }
+    .cpk-mat-text {
+        min-height: 28px;
+        line-height: 1.4;
+        padding: 4px 8px;
+        word-break: break-all;
+        white-space: pre-wrap;
+        font-size: 12px;
+        color: var(--mud-palette-text-primary, #333);
+        background: #fff;
+        border: 1px solid var(--mud-palette-lines-default, #e0e0e0);
+        border-radius: 4px;
+        box-sizing: border-box;
+        width: 100%;
+    }
+    a.cpk-mat-link {
+        display: block;
+        text-decoration: none;
+        color: var(--mud-palette-primary, #594ae2);
+    }
+    a.cpk-mat-link .cpk-mat-text {
+        color: var(--mud-palette-primary, #594ae2);
+        border-color: var(--mud-palette-primary, #594ae2);
+        background: #f7f5ff;
+        cursor: pointer;
+    }
+    a.cpk-mat-link:hover .cpk-mat-text {
+        background: #ede9fe;
+        text-decoration: underline;
     }
     .cpk-line-table .mud-table-cell.cpk-sticky-l1 .cpk-fit-input,
     .cpk-line-table .mud-table-cell.cpk-sticky-l2 .cpk-fit-input,
@@ -896,7 +963,8 @@
             return;
         }
         ApplyRows(rows);
-        await CotractBase.ApplyNameplateTypesAsync(_header.ClientNo, _lines);
+        await CotractBase.ApplyPackingBasicDataAsync(_header.ClientNo, _lines);
+        await Packing.FillBaseIdsAsync(_lines, _header.ClientNo);
         SyncProductClientFromHeader();
     }
 
@@ -910,7 +978,8 @@
             return;
         }
         ApplyRows(rows);
-        await CotractBase.ApplyNameplateTypesAsync(_header.ClientNo, _lines);
+        await CotractBase.ApplyPackingBasicDataAsync(_header.ClientNo, _lines);
+        await Packing.FillBaseIdsAsync(_lines, _header.ClientNo);
         MarkClean();
     }
 
@@ -1154,6 +1223,7 @@
         var line = new CustomsAndPackingLineDto
         {
             TempId = ++_tempSeq,
+            BaseId = _selectedProduct.Id,
             var7 = "原始行",
             materialNo = row.materialNo,
             materialName = row.materialName,
@@ -1175,6 +1245,8 @@
             Net_weight = row.Net_weight,
             gross_weight = row.gross_weight,
             var4 = row.var4,
+            packing_unit = "箱",
+            sample_type = "",
             SAP_order_NO = row.SAP_order_NO,
             Client_poNo = row.Client_poNo,
             PI_Material_Name = row.materialName,
@@ -1608,6 +1680,7 @@
         if (!ValidateLines("保存"))
             return false;
 
+        await CotractBase.ApplyPackingBasicDataAsync(_header.ClientNo, _lines);
         CustomsAndPackingCalc.RecalcAllLines(_lines);
         RefreshSummary();
         _busy = true;

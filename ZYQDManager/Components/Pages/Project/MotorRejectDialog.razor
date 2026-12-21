@@ -88,9 +88,11 @@
 
     protected override void OnInitialized()
     {
-        _target = DefaultValue;
-        if (_target is null && Options.Count > 0)
-            _target = Options[0].Node;
+        // 默认选「离当前节点最近的那一步」；传进来的默认值若已被过滤掉（如节点 2），
+        // 退回最后一个可用选项，避免下拉框空白。
+        _target = DefaultValue is { } dv && Options.Any(o => o.Node == dv)
+            ? dv
+            : Options.Count > 0 ? Options[^1].Node : null;
     }
 
     private void Confirm()

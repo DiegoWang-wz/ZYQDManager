@@ -430,9 +430,14 @@ public class QuotationExcelService
     }
 
     /// <summary>
-    /// 插入图片：在 maxWidth×maxHeight 内等比缩放（对齐老系统 InsertImageToExcel 保比例），不强制方形拉伸。
+    /// 插入图片：在可用区域内等比缩放（对齐老系统 InsertImageToExcel 保比例），不强制方形拉伸。
+    ///
+    /// 可用区域默认按模板算，不再写死 200×160：
+    /// 纵向 = 预留的 <see cref="PictureRows"/> 行（约 110px），横向 = 锚点 C 列到规格文字 H 列之前的 C~G 列宽。
+    /// 图片是浮动对象（MoveTo 只锚左上角），尺寸一旦超过预留区就会盖住下面产品的型号/规格行。
+    /// 签名图单独传 maxWidth/maxHeight（90×48），不走这里。
     /// </summary>
-    private void TryAddPicture(WriteContext ctx, int npoiRow, string? path, int maxWidth = 200, int maxHeight = 160)
+    private void TryAddPicture(WriteContext ctx, int npoiRow, string? path, int? maxWidth = null, int? maxHeight = null)
     {
         var url = LegacyFileUrl.Resolve(path, _imageBase);
         if (url.Length == 0 || !ctx.Images.TryGetValue(url, out var bytes))
@@ -451,7 +456,9 @@ public class QuotationExcelService
 
             var imgW = Math.Max(1.0, pic.OriginalWidth);
             var imgH = Math.Max(1.0, pic.OriginalHeight);
-            var scale = Math.Min(1.0, Math.Min(maxWidth / imgW, maxHeight / imgH));
+            var limitW = maxWidth ?? PictureAreaWidthPx(ctx.Ws);
+            var limitH = maxHeight ?? PictureAreaHeightPx(ctx.Ws);
+            var scale = Math.Min(1.0, Math.Min(limitW / imgW, limitH / imgH));
             var w = Math.Max(1, (int)Math.Round(imgW * scale));
             var h = Math.Max(1, (int)Math.Round(imgH * scale));
             pic.WithSize(w, h);
@@ -460,6 +467,29 @@ public class QuotationExcelService
         {
             // 单张图失败不影响整份导出
         }
+    }
+
+    /// <summary>
+    /// 产品图片的横向可用宽度：锚点所在的 C 列到规格文字所在的 H 列之前（C~G）。
+    /// 列宽按模板实际值换算成像素（Calibri 11 下 1 个字符 ≈ 7px，另加 5px 内边距），再留 4px 余量。
+    /// </summary>
+    private static int PictureAreaWidthPx(IXLWorksheet ws)
+    {
+        var px = 0.0;
+        for (var col = 3; col <= 7; col++) // C/D/E/F/G
+            px += ws.Column(col).Width * 7 + 5;
+        return Math.Max(40, (int)Math.Floor(px) - 4);
+    }
+
+    /// <summary>
+    /// 产品图片的纵向可用高度：<see cref="PictureRows"/> 行 × 模板默认行高。
+    /// 模板行高是 14.25pt（≈19px），6 行约 114px；再留 4px 余量，图片就不会压到下一个产品。
+    /// </summary>
+    private static int PictureAreaHeightPx(IXLWorksheet ws)
+    {
+        var rowPt = ws.RowHeight > 0 ? ws.RowHeight : 14.25;
+        var px = PictureRows * rowPt * 96.0 / 72.0;
+        return Math.Max(30, (int)Math.Floor(px) - 4);
     }
 
     private static void EnsurePictureSpace(WriteContext ctx, int pictureStartNpoi, string? logo)

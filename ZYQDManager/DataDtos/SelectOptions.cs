@@ -15,7 +15,6 @@ public sealed class SelectOptions
 
     public string DefaultTradeTerm { get; set; } = "FOB";
     public string DefaultTemplate { get; set; } = "JC";
-    public string ForceJckClientNo { get; set; } = "10008831";
     public List<string> OrderTypes { get; set; } = [];
     public Dictionary<string, string> OrderTypeTemplates { get; set; } = new(StringComparer.Ordinal);
     public List<string> TradeTerms { get; set; } = [];
@@ -66,7 +65,6 @@ public sealed class SelectOptions
     {
         DefaultTradeTerm = "FOB",
         DefaultTemplate = "JC",
-        ForceJckClientNo = "10008831",
         OrderTypes =
         [
             "标准订单",

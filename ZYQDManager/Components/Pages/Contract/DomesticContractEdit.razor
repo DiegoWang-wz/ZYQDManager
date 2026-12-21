@@ -1,0 +1,1111 @@
+@page "/contract-nx/new"
+@page "/contract-nx/{DocumentGuid}"
+@rendermode InteractiveServer
+@inject DomesticContractService Domestic
+@inject DomesticContractExcelService DcExcel
+@inject DomesticContractPdfService DcPdf
+@inject LibreOfficePdfService LibreOffice
+@inject CrmCustomerService Crm
+@inject CotractBaseService CotractBase
+@inject ClientPaymentService ClientPay
+
+<PageTitle>@Title</PageTitle>
+
+<div class="dnx-page">
+    <div class="dnx-topbar">
+        <button type="button" class="dnx-btn dnx-btn-save" disabled="@_busy" @onclick="SaveAsync">
+            <MudIcon Icon="@Icons.Material.Filled.Save" Class="dnx-btn-icon"/>保存表单
+        </button>
+        <button type="button" class="dnx-btn dnx-btn-excel" disabled="@_busy" @onclick="ExportExcelAsync">
+            <MudIcon Icon="@Icons.Material.Filled.TableView" Class="dnx-btn-icon"/>@(_exporting ? "导出中…" : "导出Excel")
+        </button>
+        <button type="button" class="dnx-btn dnx-btn-pdf" disabled="@_busy" @onclick="ExportPdfAsync">
+            <MudIcon Icon="@Icons.Material.Filled.PictureAsPdf" Class="dnx-btn-icon"/>@(_exporting ? "导出中…" : "导出PDF")
+        </button>
+        <button type="button" class="dnx-btn dnx-btn-back" disabled="@_busy" @onclick="BackToList">
+            <MudIcon Icon="@Icons.Material.Filled.List" Class="dnx-btn-icon"/>返回列表
+        </button>
+        <div class="dnx-picker-group">
+            <input class="dnx-cell dnx-edit dnx-client-no"
+                   placeholder="需方客户编号"
+                   value="@_clientNo"
+                   @oninput="OnClientNoInput"
+                   @onkeydown="OnClientKey"
+                   @onblur="LoadClientAsync"/>
+            <div class="dnx-product-wrap">
+                <MudAutocomplete T="ZyqdCotractBaseModel"
+                                 @bind-Value="_selectedProduct"
+                                 Variant="Variant.Text"
+                                 Margin="Margin.None"
+                                 Dense="true"
+                                 Class="dnx-product"
+                                 Disabled="_busy"
+                                 Clearable="true"
+                                 ResetValueOnEmptyText="true"
+                                 MaxItems="80"
+                                 SearchFunc="SearchProductsAsync"
+                                 ToStringFunc="@(p => p is null ? "" : ProductLabel(p))"
+                                 Placeholder="@(_products.Count == 0 ? "先填需方客户编号回车" : "输入物料号/名称/型号筛选")"/>
+            </div>
+            <button type="button" class="dnx-btn dnx-btn-add" disabled="@(_busy || _selectedProduct is null)" @onclick="AddLineAsync">+ 新增</button>
+        </div>
+    </div>
+
+    <div class="dnx-sheet-wrap">
+        <table class="dnx-sheet">
+            <colgroup>
+                <col class="dnx-col-idx"/>
+                <col class="dnx-col-name"/>
+                <col class="dnx-col-model"/>
+                <col class="dnx-col-model"/>
+                <col class="dnx-col-unit"/>
+                <col class="dnx-col-qty"/>
+                <col class="dnx-col-price"/>
+                <col class="dnx-col-amount"/>
+                <col class="dnx-col-price"/>
+                <col class="dnx-col-amount"/>
+                <col class="dnx-col-rate"/>
+                <col class="dnx-col-amount"/>
+                <col class="dnx-col-ops"/>
+            </colgroup>
+            <tbody>
+            <tr>
+                <td colspan="13" class="dnx-title-cell">销 售 合 同 书</td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">编号：</td>
+                <td colspan="4">
+                    <input class="dnx-cell dnx-edit" placeholder="选择需方后自动生成"
+                           value="@_header.ContractNo"
+                           @oninput="OnContractNoInput"/>
+                </td>
+                <td colspan="3" class="dnx-label">合同履行地：</td>
+                <td colspan="4">
+                    <input class="dnx-cell dnx-edit" placeholder="浙江新昌县"
+                           @bind="_header.PerformancePlace" @bind:event="oninput"/>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">需方：</td>
+                <td colspan="3">
+                    <input class="dnx-cell dnx-edit" placeholder="客户编号"
+                           value="@_clientNo"
+                           @oninput="OnClientNoInput"
+                           @onkeydown="OnClientKey"
+                           @onblur="LoadClientAsync"/>
+                </td>
+                <td colspan="8">
+                    <input class="dnx-cell dnx-edit" placeholder="选择客户后自动带出"
+                           @bind="_header.ClientName" @bind:event="oninput"/>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">地址：</td>
+                <td colspan="5">
+                    <input class="dnx-cell dnx-edit" placeholder="客户地址"
+                           @bind="_header.ClientAddress" @bind:event="oninput"/>
+                </td>
+                <td colspan="1" class="dnx-label">电话：</td>
+                <td colspan="5">
+                    <input class="dnx-cell dnx-edit" placeholder="客户电话"
+                           @bind="_header.ClientTel" @bind:event="oninput"/>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">代表：</td>
+                <td colspan="5">
+                    <input class="dnx-cell dnx-edit" placeholder="需方联系人"
+                           @bind="_header.ClientContact" @bind:event="oninput"/>
+                </td>
+                <td colspan="1" class="dnx-label">签订日期：</td>
+                <td colspan="5">
+                    <input class="dnx-cell dnx-edit" type="date" value="@_header.SignDate"
+                           @onchange="OnSignDateChanged"/>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">付款条件：</td>
+                <td colspan="5">
+                    <select class="dnx-cell dnx-edit" value="@_header.PaymentTerm" @onchange="OnPaymentTermNative">
+                        <option value="">请选择付款条件</option>
+                        @foreach (var t in PaymentTermOptions(_header.PaymentTerm))
+                        {
+                            <option value="@t">@t</option>
+                        }
+                    </select>
+                </td>
+                <td colspan="1" class="dnx-label">供货期：</td>
+                <td colspan="5">
+                    <input class="dnx-cell dnx-edit" placeholder="签订合同起45天内完成生产。"
+                           @bind="_header.DeliveryTerm" @bind:event="oninput"/>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="13" class="dnx-text">本着公平友好，互惠互利的原则，经双方友好协商，达成如下协议：</td>
+            </tr>
+
+            <tr class="dnx-head">
+                <td>序号</td>
+                <td>名称</td>
+                <td>客户型号</td>
+                <td>型号</td>
+                <td>单位</td>
+                <td>数量</td>
+                <td>含税单价<br/>（元/台）</td>
+                <td>含税合计</td>
+                <td>不含税单价</td>
+                <td>金额合计<br/>（不含税）</td>
+                <td>税率</td>
+                <td>税额</td>
+                <td></td>
+            </tr>
+            @if (_lines.Count == 0)
+            {
+                <tr>
+                    <td colspan="13" class="dnx-empty">先填需方客户编号回车，再从上方物料框选物料「+ 新增」</td>
+                </tr>
+            }
+            @for (var i = 0; i < _lines.Count; i++)
+            {
+                var idx = i;
+                var line = _lines[idx];
+                <tr @key="line">
+                    <td class="dnx-center">@(idx + 1)</td>
+                    <td>
+                        <input class="dnx-cell dnx-edit" list="dnx-name-options" placeholder="名称"
+                               @bind="line.MaterialName" @bind:event="oninput"/>
+                    </td>
+                    <td>
+                        <input class="dnx-cell dnx-edit" placeholder="客户型号"
+                               @bind="line.ClientModel" @bind:event="oninput"/>
+                    </td>
+                    <td>
+                        <input class="dnx-cell dnx-edit" placeholder="型号"
+                               @bind="line.Model" @bind:event="oninput"/>
+                    </td>
+                    <td>
+                        <select class="dnx-cell dnx-edit" value="@line.Unit" @onchange="e => OnUnitChange(e, idx)">
+                            <option value="">单位</option>
+                            @foreach (var u in UnitOptions(line.Unit))
+                            {
+                                <option value="@u">@u</option>
+                            }
+                        </select>
+                    </td>
+                    <td>
+                        <input class="dnx-cell dnx-edit dnx-num" type="number" step="0.01" min="0" inputmode="decimal"
+                               value="@NumText(line.Qty)"
+                               @onchange="e => OnQtyChange(e, idx)"/>
+                    </td>
+                    <td>
+                        <input class="dnx-cell dnx-edit dnx-num" type="number" step="0.01" min="0" inputmode="decimal"
+                               value="@NumText(line.PriceInclTax)"
+                               @onchange="e => OnPriceChange(e, idx)"/>
+                    </td>
+                    <td class="dnx-num dnx-calc">@line.AmountInclTax.ToString("0.00")</td>
+                    <td class="dnx-num dnx-calc">@line.PriceExclTax.ToString("0.00")</td>
+                    <td class="dnx-num dnx-calc">@line.AmountExclTax.ToString("0.00")</td>
+                    <td>
+                        <select class="dnx-cell dnx-edit dnx-num" value="@line.TaxRate.ToString("0.##")" @onchange="e => OnTaxRateChange(e, idx)">
+                            @foreach (var r in TaxRateOptions(line.TaxRate))
+                            {
+                                <option value="@r.Value">@r.Label</option>
+                            }
+                        </select>
+                    </td>
+                    <td class="dnx-num dnx-calc">@line.TaxAmount.ToString("0.00")</td>
+                    <td class="dnx-center">
+                        <button type="button" class="dnx-row-del" @onclick="() => RemoveLine(idx)" title="删除此行">
+                            <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small"/>
+                        </button>
+                    </td>
+                </tr>
+            }
+            <tr class="dnx-sum">
+                <td colspan="5" class="dnx-center">合计</td>
+                <td></td>
+                <td></td>
+                <td class="dnx-num">@Totals.Incl.ToString("0.00")</td>
+                <td></td>
+                <td class="dnx-num">@Totals.Excl.ToString("0.00")</td>
+                <td></td>
+                <td class="dnx-num">@Totals.Tax.ToString("0.00")</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td colspan="13" class="dnx-total-words">
+                    价税合计：人民币 <strong>@RmbAmountWords.Format(_header.TotalInclTax)</strong>(￥ @_header.TotalInclTax.ToString("0.00"))
+                </td>
+            </tr>
+
+            <tr>
+                <td colspan="13" class="dnx-bank">供方银行账户资料：</td>
+            </tr>
+            <tr>
+                <td colspan="13" class="dnx-bank">公司名称：@SupplierName</td>
+            </tr>
+            <tr>
+                <td colspan="13" class="dnx-bank">开 户 行：交通银行绍兴分行新昌支行</td>
+            </tr>
+            <tr>
+                <td colspan="13" class="dnx-bank">账　　号：295 046 100 018 010 079 541</td>
+            </tr>
+
+            <tr>
+                <td colspan="2" class="dnx-label">需方：</td>
+                <td colspan="4">@_header.ClientName</td>
+                <td colspan="3" class="dnx-label">供方：</td>
+                <td colspan="4">@SupplierName</td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">代表：</td>
+                <td colspan="4">
+                    <input class="dnx-cell dnx-edit" placeholder="需方代表"
+                           @bind="_header.ClientContact" @bind:event="oninput"/>
+                </td>
+                <td colspan="3" class="dnx-label">代表：</td>
+                <td colspan="4">
+                    <input class="dnx-cell dnx-edit" placeholder="按填写人自动带出"
+                           @bind="_header.SignPerson" @bind:event="oninput"/>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">地址：</td>
+                <td colspan="4">@_header.ClientAddress</td>
+                <td colspan="3" class="dnx-label">地址：</td>
+                <td colspan="4">新昌县省级高新技术产业园区</td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">电话：</td>
+                <td colspan="4">@_header.ClientTel</td>
+                <td colspan="3" class="dnx-label">电话：</td>
+                <td colspan="4">0575-86297980</td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">日期：</td>
+                <td colspan="4">@_header.SignDate</td>
+                <td colspan="3" class="dnx-label">日期：</td>
+                <td colspan="4">@_header.SignDate</td>
+            </tr>
+            <tr>
+                <td colspan="2" class="dnx-label">备注：</td>
+                <td colspan="11">
+                    <input class="dnx-cell dnx-edit" placeholder="内部备注（不打印）"
+                           @bind="_header.Remark" @bind:event="oninput"/>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+
+        <datalist id="dnx-name-options">
+            @foreach (var n in DomesticContractOptions.Names)
+            {
+                <option value="@n"></option>
+            }
+        </datalist>
+    </div>
+</div>
+
+<style>
+    .dnx-page {
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        gap: 8px;
+        color: #111;
+    }
+
+    /* 顶部工具栏：与客户 PI 编辑页同一套按钮外观 */
+    .dnx-topbar {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+
+    .dnx-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border: none;
+        padding: 5px 12px;
+        border-radius: 3px;
+        cursor: pointer;
+        font-size: 13px;
+        white-space: nowrap;
+        background: #409eff;
+        color: #fff;
+    }
+    .dnx-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .dnx-btn-save { background: #1d4ed8; }
+    .dnx-btn-excel { background: #594AE2; }
+    .dnx-btn-pdf { background: #0288D1; }
+    .dnx-btn-back { background: #606266; }
+    .dnx-btn-add { padding: 5px 12px; }
+    .dnx-btn-icon { width: 16px !important; height: 16px !important; font-size: 16px !important; }
+
+    .dnx-picker-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+        min-width: 0;
+    }
+    .dnx-client-no {
+        width: 120px;
+        flex: 0 0 120px;
+        height: 28px;
+    }
+    .dnx-product-wrap {
+        flex: 0 0 320px;
+        width: 320px;
+        max-width: 320px;
+        min-width: 0;
+        height: 28px;
+        overflow: hidden;
+        box-sizing: border-box;
+    }
+    .dnx-product-wrap .dnx-product,
+    .dnx-product-wrap .mud-input-control,
+    .dnx-product-wrap .mud-expand-panel,
+    .dnx-product-wrap > div {
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box;
+    }
+    .dnx-product-wrap .mud-input-control {
+        margin-top: 0 !important;
+        height: 28px !important;
+        min-height: 28px !important;
+    }
+    .dnx-product-wrap .mud-input-control-input-container {
+        margin: 0 !important;
+        height: 28px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+    .dnx-product-wrap .mud-input {
+        display: flex !important;
+        align-items: center !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: 28px !important;
+        min-height: 28px !important;
+        margin: 0 !important;
+        padding: 0 2px 0 6px !important;
+        border: 1px solid #dcdfe6 !important;
+        border-radius: 2px !important;
+        background: #fff !important;
+        font-size: 12px !important;
+    }
+    .dnx-product-wrap .mud-input:before,
+    .dnx-product-wrap .mud-input:after {
+        content: none !important;
+        border: none !important;
+    }
+
+    /* 单据纸张：与 PI 一样是铺满的表格，不做阴影卡片 */
+    .dnx-sheet-wrap {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow: auto;
+        position: relative;
+        background: #fff;
+    }
+
+    .dnx-sheet {
+        width: 100%;
+        min-width: 1224px;
+        table-layout: fixed;
+        border-collapse: separate;
+        border-spacing: 0;
+        background: #fff;
+    }
+    .dnx-sheet td {
+        border: 1px solid #000;
+        border-top: none;
+        border-left: none;
+        padding: 1px;
+        background: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        color: #111;
+        word-break: break-word;
+        box-sizing: border-box;
+        vertical-align: middle;
+        height: 28px;
+    }
+    .dnx-sheet tr > :first-child { border-left: 1px solid #000; }
+    .dnx-sheet tr:first-child > * { border-top: 1px solid #000; }
+
+    .dnx-title-cell {
+        text-align: center;
+        font-size: 22px !important;
+        letter-spacing: 4px;
+        height: 44px !important;
+    }
+    .dnx-label {
+        text-align: left;
+        padding: 2px 4px !important;
+        white-space: nowrap;
+    }
+    .dnx-text {
+        text-align: left;
+        padding: 3px 6px !important;
+        line-height: 1.5;
+    }
+    .dnx-head td {
+        background: #f5f7fa;
+        text-align: center;
+        font-weight: 700;
+        height: 36px !important;
+        line-height: 1.25;
+    }
+    .dnx-sum td { background: #fafafa; }
+    .dnx-center { text-align: center; }
+    .dnx-num { text-align: right; }
+    .dnx-calc { color: #303133; }
+    .dnx-empty { text-align: center; color: #909399; height: 48px !important; }
+    .dnx-total-words { padding: 4px 6px !important; }
+    .dnx-bank {
+        background: #fafafa !important;
+        padding: 3px 6px !important;
+        white-space: pre-wrap !important;
+    }
+
+    .dnx-row-del {
+        border: none;
+        background: transparent;
+        color: #c62828;
+        cursor: pointer;
+        padding: 0;
+        line-height: 1;
+        display: inline-flex;
+    }
+    .dnx-row-del:hover { color: #8e0000; }
+
+    /* 格内输入：默认透明，可编辑的才有浅边框（同 PI 的 cpi-cell.cpi-edit） */
+    .dnx-cell {
+        width: 100%;
+        border: none !important;
+        outline: none;
+        background: transparent;
+        box-shadow: none !important;
+        font-size: 12px;
+        font-weight: 700;
+        color: #111;
+        padding: 2px 4px;
+        min-height: 26px;
+        box-sizing: border-box;
+        font-family: inherit;
+    }
+    .dnx-cell.dnx-edit {
+        border: 1px solid #dcdfe6 !important;
+        background: #fff;
+        border-radius: 2px;
+        height: 26px;
+        min-height: 26px;
+        font-weight: 600;
+        color: #303133;
+    }
+    .dnx-cell.dnx-edit::placeholder { color: #c0c4cc; font-weight: 400; }
+    .dnx-cell:focus {
+        outline: none;
+        border-color: #409eff !important;
+        background: #fff;
+    }
+    select.dnx-cell.dnx-edit {
+        appearance: auto;
+        padding-right: 18px;
+        height: 26px;
+    }
+
+    .dnx-col-idx { width: 44px; }
+    .dnx-col-name { width: 150px; }
+    .dnx-col-model { width: 150px; }
+    .dnx-col-unit { width: 64px; }
+    .dnx-col-qty { width: 74px; }
+    .dnx-col-price { width: 92px; }
+    .dnx-col-amount { width: 104px; }
+    .dnx-col-rate { width: 64px; }
+    .dnx-col-ops { width: 32px; }
+</style>
+
+@code {
+    [Parameter] public string? DocumentGuid { get; set; }
+
+    private const string SupplierName = "浙江捷昌线性驱动科技股份有限公司";
+
+    private ZyqdDomesticContractModel _header = NewHeader();
+    private List<ZyqdDomesticContractItemModel> _lines = [];
+    private List<ZyqdCotractBaseModel> _products = [];
+    private ZyqdCotractBaseModel? _selectedProduct;
+    private string _clientNo = "";
+    private string _lastClientFetched = "";
+    private bool _busy;
+    private bool _exporting;
+    private string? _loadedKey;
+
+    /// <summary>合同编号是否是系统自动生成的：是的话换客户时跟着重算。</summary>
+    private bool _contractNoAuto;
+
+    private bool IsCreate => string.IsNullOrWhiteSpace(DocumentGuid)
+        || string.Equals(DocumentGuid, "new", StringComparison.OrdinalIgnoreCase);
+
+    private string Title => IsCreate ? "新增内销合同" : "编辑内销合同";
+
+    private (double Incl, double Excl, double Tax) Totals => (
+        _lines.Sum(x => x.AmountInclTax),
+        _lines.Sum(x => x.AmountExclTax),
+        _lines.Sum(x => x.TaxAmount));
+
+    private static ZyqdDomesticContractModel NewHeader() => new()
+    {
+        PerformancePlace = DomesticContractOptions.PerformancePlace,
+        PaymentTerm = DomesticContractOptions.DefaultPaymentTerm,
+        DeliveryTerm = DomesticContractOptions.DeliveryTerm,
+        SignDate = CotractPiTypes.FormatDate(DateTime.Today),
+        Status = "草稿"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!RendererInfo.IsInteractive) return;
+
+        var key = (DocumentGuid ?? "new").Trim();
+        if (string.Equals(_loadedKey, key, StringComparison.Ordinal)) return;
+        _loadedKey = key;
+
+        if (IsCreate)
+        {
+            _contractNoAuto = false;
+            await InitNewAsync();
+            return;
+        }
+
+        var (header, items) = await Domestic.GetAsync(DocumentGuid);
+        if (header is null)
+        {
+            Notify.Show("合同不存在或已被删除", Severity.Warning);
+            NavManager.NavigateTo("/contract-nx");
+            return;
+        }
+
+        if (!await CanAccessAsync(header))
+        {
+            Notify.Show("没有这张合同的数据权限", Severity.Warning);
+            NavManager.NavigateTo("/contract-nx");
+            return;
+        }
+
+        _header = header;
+        _lines = items;
+        _clientNo = header.ClientNo ?? "";
+        _lastClientFetched = _clientNo;
+        _contractNoAuto = false;
+        if (string.IsNullOrWhiteSpace(_header.SignDate))
+            _header.SignDate = CotractPiTypes.FormatDate(DateTime.Today);
+        DomesticContractCalc.ApplyAll(_header, _lines);
+        await LoadProductsAsync(notify: false);
+    }
+
+    private async Task InitNewAsync()
+    {
+        _header = NewHeader();
+        _lines = [];
+        _clientNo = "";
+        _lastClientFetched = "";
+
+        try
+        {
+            var empNo = await Auth.GetCurrentEmpNoAsync();
+            _header.Person = empNo;
+            if (!string.IsNullOrWhiteSpace(empNo))
+            {
+                var (ok, displayName, _, _) = await UserInfo.GetAsync(empNo);
+                if (ok && !string.IsNullOrWhiteSpace(displayName))
+                    _header.SignPerson = displayName;
+                else
+                    _header.SignPerson = empNo;
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private async Task<bool> CanAccessAsync(ZyqdDomesticContractModel header)
+    {
+        var auth = await Auth.GetStoredAsync();
+        if (Auth.CanManageUsers(auth)) return true;
+        if (auth is null || string.IsNullOrWhiteSpace(auth.EmpNo)) return false;
+        var (ok, _, info, _) = await UserInfo.GetAsync(auth.EmpNo);
+        if (ok && Auth.CanViewAllPiCi(auth, info)) return true;
+        return !string.IsNullOrWhiteSpace(header.Person)
+               && string.Equals(header.Person.Trim(), auth.EmpNo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task OnClientKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await LoadClientAsync();
+    }
+
+    /// <summary>需方客户编号离开输入框：从 CRM 带出名称/地址/电话/联系人，并加载该客户的物料。</summary>
+    private async Task LoadClientAsync()
+    {
+        _clientNo = CotractPiTypes.NormalizeClientNo(_clientNo);
+        if (string.Equals(_clientNo, _lastClientFetched, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _busy = true;
+        try
+        {
+            if (_lines.Count > 0)
+            {
+                _lines.Clear();
+                _selectedProduct = null;
+                Recalc();
+                Notify.Show("需方已变更，原明细已清空，请重新选择物料", Severity.Info);
+            }
+
+            _header.ClientNo = _clientNo;
+            _lastClientFetched = _clientNo;
+
+            if (_clientNo.Length == 0)
+            {
+                _products = [];
+                return;
+            }
+
+            CrmClientDto? data = null;
+            try
+            {
+                data = await Crm.GetBillToAsync(_clientNo);
+            }
+            catch (Exception ex)
+            {
+                Notify.Show(ex.Message, Severity.Error);
+            }
+
+            if (data is null || string.IsNullOrWhiteSpace(data.ClientName))
+            {
+                Notify.Show($"未获取到客户 {_clientNo} 的 CRM 资料", Severity.Warning);
+            }
+            else
+            {
+                _header.ClientName = data.ClientName;
+                _header.ClientAddress = data.CombinedAddress;
+                _header.ClientTel = data.Tel;
+                if (string.IsNullOrWhiteSpace(_header.ClientContact))
+                    _header.ClientContact = data.FullName;
+                Notify.Show($"已带出需方 {data.ClientName}", Severity.Success);
+            }
+
+            await ApplyClientPaymentAsync(notify: true);
+            await EnsureContractNoAsync(data);
+            await LoadProductsAsync(notify: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>按客户编号从「客户付款方式」带出付款条件（BalancePayType.Description）。</summary>
+    private async Task ApplyClientPaymentAsync(bool notify = true)
+    {
+        if (_clientNo.Length == 0) return;
+        try
+        {
+            var row = await ClientPay.GetActiveByClientNoAsync(_clientNo);
+            if (row is null)
+            {
+                if (notify)
+                    Notify.Show("该客户尚未维护付款方式，请先到「客户付款方式」维护", Severity.Warning);
+                return;
+            }
+
+            var desc = (row.BalancePayType?.Description ?? "").Trim();
+            if (desc.Length == 0)
+            {
+                if (notify)
+                    Notify.Show("该客户的付款方式描述为空，请先到「客户付款方式」维护", Severity.Warning);
+                return;
+            }
+
+            _header.PaymentTerm = desc;
+            if (notify)
+                Notify.Show("已带出付款条件", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            if (notify)
+                Notify.Show("加载客户付款方式失败：" + ex.Message, Severity.Warning);
+        }
+    }
+
+    /// <summary>新建且编号为空（或还是上次自动生成的）时，按模板规则生成：JC-ZYyyyyMMdd-客户简称。</summary>
+    private async Task EnsureContractNoAsync(CrmClientDto? data)
+    {
+        var auto = _contractNoAuto || string.IsNullOrWhiteSpace(_header.ContractNo);
+        if (!auto)
+            return;
+        if (string.IsNullOrWhiteSpace(_header.ClientName))
+            return;
+
+        var namePart = string.IsNullOrWhiteSpace(data?.ShortName)
+            ? _header.ClientName
+            : data!.ShortName;
+        _header.ContractNo = await Domestic.BuildContractNoAsync(namePart, _header.DocumentGuid);
+        _contractNoAuto = true;
+    }
+
+    private async Task LoadProductsAsync(bool notify)
+    {
+        var no = CotractPiTypes.NormalizeClientNo(_clientNo);
+        _selectedProduct = null;
+        if (no.Length == 0)
+        {
+            _products = [];
+            return;
+        }
+
+        _products = await CotractBase.ListDomesticByClientNoAsync(no);
+        if (!notify) return;
+
+        if (_products.Count == 0)
+            Notify.Show($"未获取到客户 {no} 的内销合同基础数据（币种需为 CNY/RMB）", Severity.Warning);
+        else
+            Notify.Show($"已获取产品 {_products.Count} 条", Severity.Success);
+    }
+
+    private static string ProductLabel(ZyqdCotractBaseModel p)
+    {
+        var name = (p.materialName ?? "").Trim();
+        var model = (p.materialModel ?? "").Trim();
+        var no = (p.materialNo ?? "").Trim();
+        var text = string.IsNullOrWhiteSpace(model) ? name : $"{name} | {model}";
+        return no.Length > 0 ? $"{no} | {text}" : text;
+    }
+
+    private Task<IEnumerable<ZyqdCotractBaseModel>> SearchProductsAsync(string? text, CancellationToken ct)
+    {
+        var key = (text ?? "").Trim();
+        if (key.Length == 0)
+            return Task.FromResult<IEnumerable<ZyqdCotractBaseModel>>(_products.Take(80));
+
+        var list = _products
+            .Where(p => ContainsIgnoreCase(p.materialNo, key)
+                        || ContainsIgnoreCase(p.materialName, key)
+                        || ContainsIgnoreCase(p.materialModel, key)
+                        || ContainsIgnoreCase(p.materiaCust, key))
+            .Take(80)
+            .ToList();
+        return Task.FromResult<IEnumerable<ZyqdCotractBaseModel>>(list);
+    }
+
+    private static bool ContainsIgnoreCase(string? source, string keyword)
+        => !string.IsNullOrWhiteSpace(source)
+           && source.Contains(keyword, StringComparison.OrdinalIgnoreCase);
+
+    private async Task AddLineAsync()
+    {
+        if (_selectedProduct is null || _selectedProduct.Id <= 0) return;
+
+        var row = await CotractBase.GetAsync(_selectedProduct.Id)
+                  ?? _products.FirstOrDefault(x => x.Id == _selectedProduct.Id);
+        if (row is null)
+        {
+            Notify.Show("物料不存在", Severity.Warning);
+            return;
+        }
+
+        _lines.Add(new ZyqdDomesticContractItemModel
+        {
+            MaterialNo = row.materialNo,
+            MaterialName = row.materialName,
+            // 客户型号优先取基础数据的 Client_Model，老数据没有时退回 materiaCust
+            ClientModel = string.IsNullOrWhiteSpace(row.Client_Model) ? row.materiaCust : row.Client_Model,
+            Model = row.materialModel,
+            Unit = string.IsNullOrWhiteSpace(row.Quantity_unit) ? row.UNIT : row.Quantity_unit,
+            Qty = 0,
+            PriceInclTax = row.price,
+            TaxRate = DomesticContractCalc.DefaultTaxRate,
+            Remark = row.Notes
+        });
+        DomesticContractCalc.Apply(_lines[^1]);
+        _selectedProduct = null;
+        Recalc();
+    }
+
+    private void RemoveLine(int idx)
+    {
+        if (idx < 0 || idx >= _lines.Count) return;
+        _lines.RemoveAt(idx);
+        Recalc();
+    }
+
+    private void Recalc()
+    {
+        DomesticContractCalc.ApplyAll(_header, _lines);
+        StateHasChanged();
+    }
+
+    private static string NumText(double value) => value == 0 ? "" : value.ToString("0.##");
+
+    private static bool TryNum(ChangeEventArgs e, out double value)
+    {
+        value = 0;
+        var text = (e.Value?.ToString() ?? "").Trim();
+        if (text.Length == 0) return true;
+        return double.TryParse(text, out value);
+    }
+
+    private void OnQtyChange(ChangeEventArgs e, int idx)
+    {
+        if (!TryNum(e, out var qty)) return;
+        if (idx < 0 || idx >= _lines.Count) return;
+        _lines[idx].Qty = qty < 0 ? 0 : qty;
+        Recalc();
+    }
+
+    private void OnPriceChange(ChangeEventArgs e, int idx)
+    {
+        if (!TryNum(e, out var price)) return;
+        if (idx < 0 || idx >= _lines.Count) return;
+        _lines[idx].PriceInclTax = price < 0 ? 0 : price;
+        Recalc();
+    }
+
+    private void OnUnitChange(ChangeEventArgs e, int idx)
+    {
+        if (idx < 0 || idx >= _lines.Count) return;
+        _lines[idx].Unit = e.Value?.ToString() ?? "";
+    }
+
+    private void OnTaxRateChange(ChangeEventArgs e, int idx)
+    {
+        if (idx < 0 || idx >= _lines.Count) return;
+        if (!double.TryParse(e.Value?.ToString(), out var rate)) return;
+        _lines[idx].TaxRate = rate;
+        Recalc();
+    }
+
+    private static IEnumerable<string> UnitOptions(string? current)
+    {
+        var set = new List<string>(DomesticContractOptions.Units);
+        var cur = (current ?? "").Trim();
+        if (cur.Length > 0 && !set.Contains(cur))
+            set.Insert(0, cur);
+        return set;
+    }
+
+    private static IEnumerable<string> PaymentTermOptions(string? current)
+    {
+        var set = new List<string>(DomesticContractOptions.PaymentTerms);
+        var cur = (current ?? "").Trim();
+        if (cur.Length > 0 && !set.Contains(cur))
+            set.Insert(0, cur);
+        return set;
+    }
+
+    /// <summary>税率下拉：值用 "0.13" 这样的文本，老数据里有列表外的税率时临时放进第一项。</summary>
+    private static IEnumerable<(string Value, string Label)> TaxRateOptions(double current)
+    {
+        var set = DomesticContractOptions.TaxRates
+            .Select(r => (Value: r.Value.ToString("0.##"), Label: r.Label))
+            .ToList();
+
+        var text = current.ToString("0.##");
+        if (set.All(x => !string.Equals(x.Value, text, StringComparison.Ordinal)))
+            set.Insert(0, (text, $"{current * 100:0.##}%"));
+
+        return set;
+    }
+
+    private void OnPaymentTermNative(ChangeEventArgs e)
+    {
+        _header.PaymentTerm = e.Value?.ToString() ?? "";
+    }
+
+    private void OnClientNoInput(ChangeEventArgs e)
+    {
+        _clientNo = e.Value?.ToString() ?? "";
+    }
+
+    private void OnContractNoInput(ChangeEventArgs e)
+    {
+        _header.ContractNo = e.Value?.ToString() ?? "";
+        // 手工改过编号就不再自动跟随客户变化
+        _contractNoAuto = false;
+    }
+
+    private void OnSignDateChanged(ChangeEventArgs e)
+    {
+        _header.SignDate = CotractPiTypes.FormatDate(e.Value?.ToString());
+    }
+
+    private void BackToList()
+    {
+        NavManager.NavigateTo("/contract-nx");
+    }
+
+    private async Task ExportExcelAsync() => await ExportAsync(pdf: false);
+
+    private async Task ExportPdfAsync() => await ExportAsync(pdf: true);
+
+    /// <summary>
+    /// 导出直接取页面上的数据（不需要先保存），所以新建的草稿也能先导出核对版式。
+    /// </summary>
+    private async Task ExportAsync(bool pdf)
+    {
+        Recalc();
+
+        if (string.IsNullOrWhiteSpace(_header.ClientName))
+        {
+            Notify.Show("请先选择需方客户", Severity.Warning);
+            return;
+        }
+
+        if (_lines.Count == 0)
+        {
+            Notify.Show("请至少添加一行明细", Severity.Warning);
+            return;
+        }
+
+        _exporting = true;
+        _busy = true;
+        Notify.Show(pdf ? "正在生成 PDF，请稍候…" : "正在导出 Excel，请稍候…", Severity.Info);
+        await InvokeAsync(StateHasChanged);
+        await Task.Yield();
+
+        try
+        {
+            var xlsx = DcExcel.Build(_header, _lines);
+            if (!pdf)
+            {
+                await JS.InvokeVoidAsync(
+                    "downloadFileFromBase64",
+                    DomesticContractExcelService.DownloadName(_header),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    Convert.ToBase64String(xlsx));
+                return;
+            }
+
+            var pdfBytes = await BuildPdfAsync(xlsx);
+            await JS.InvokeVoidAsync(
+                "downloadFileFromBase64",
+                DomesticContractExcelService.DownloadPdfName(_header),
+                "application/pdf",
+                Convert.ToBase64String(pdfBytes));
+            Notify.Show("PDF 已导出", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Notify.Show((pdf ? "导出 PDF 失败：" : "导出失败：") + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _exporting = false;
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// 先走 LibreOffice（模板版式最准）。本机装了公司文件加密客户端时，soffice 产出的 PDF 是密文、
+    /// 解密服务（3.246）又看不到本机路径，这时退到「HTML + Edge 打印」，浏览器写出的 PDF 是明文。
+    /// </summary>
+    private async Task<byte[]> BuildPdfAsync(byte[] xlsx)
+    {
+        try
+        {
+            return await LibreOffice.ConvertXlsxToPdfAsync(xlsx);
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("LibreOffice 拿不到可读 PDF（本机文件加密），改用 Edge 打印…", Severity.Info);
+            try
+            {
+                return await DcPdf.BuildAsync(_header, _lines);
+            }
+            catch (Exception fallbackEx)
+            {
+                throw new InvalidOperationException(
+                    "LibreOffice 与 Edge 打印都失败：" + ex.Message + " / " + fallbackEx.Message, fallbackEx);
+            }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        Recalc();
+
+        _clientNo = CotractPiTypes.NormalizeClientNo(_clientNo);
+        if (string.IsNullOrWhiteSpace(_clientNo))
+            _clientNo = _header.ClientNo ?? "";
+        _header.ClientNo = _clientNo;
+
+        if (string.IsNullOrWhiteSpace(_header.ClientNo))
+        {
+            Notify.Show("请填写需方客户编号", Severity.Warning);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_header.ClientName))
+        {
+            Notify.Show("需方客户名称为空，请回车确认客户编号能带出 CRM 资料", Severity.Warning);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_header.SignDate))
+        {
+            Notify.Show("请填写签订日期", Severity.Warning);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_header.PaymentTerm))
+        {
+            Notify.Show("请选择付款条件", Severity.Warning);
+            return;
+        }
+
+        if (_lines.Count == 0)
+        {
+            Notify.Show("请至少添加一行明细", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var empNo = await Auth.GetCurrentEmpNoAsync();
+            var (ok, msg, guid) = await Domestic.SaveAsync(_header, _lines, empNo, IsCreate);
+            if (!ok)
+            {
+                Notify.Show(msg ?? "保存失败", Severity.Error);
+                return;
+            }
+
+            Notify.Show("保存成功", Severity.Success);
+            if (IsCreate && !string.IsNullOrWhiteSpace(guid))
+                NavManager.NavigateTo($"/contract-nx/{guid}", replace: true);
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("保存失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -11,60 +11,72 @@
 
 <div class="qb-list-page">
     <MudPaper Class="pa-3" Outlined="true">
-        <div class="qb-toolbar-grid">
-            <div class="qb-toolbar-left">
-                <MudSelect T="string"
-                           Value="_itemType"
-                           ValueChanged="OnItemTypeChangedAsync"
-                           Label="类型"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Class="@($"qb-type-select qb-type-{TypeCss(_itemType)}")"
-                           ToStringFunc="@(v => QuotationBaseTypes.LabelOf(v))"
-                           Adornment="Adornment.Start"
-                           AdornmentIcon="@ChipIconOf(_itemType)"
-                           Disabled="_busy || _batchEditMode">
-                    @foreach (var t in QuotationBaseTypes.All)
-                    {
-                        <MudSelectItem Value="@t.Key">
-                            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="@($"qb-type-item qb-type-{TypeCss(t.Key)}")">
-                                <MudIcon Icon="@ChipIconOf(t.Key)" Size="Size.Small"/>
-                                <span>@t.Label</span>
-                            </MudStack>
-                        </MudSelectItem>
-                    }
-                </MudSelect>
-                <MudSelect T="string"
-                           @bind-Value="_filterColumn"
-                           Label="条件"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Class="qb-filter-select"
-                           Disabled="_batchEditMode">
-                    @foreach (var field in QuotationBaseFilterFields.ForType(_itemType))
-                    {
-                        <MudSelectItem Value="@field.Key">@field.Label</MudSelectItem>
-                    }
-                </MudSelect>
-                <MudTextField @bind-Value="_keyword"
-                              Label="内容"
-                              Placeholder="请输入查询内容"
+        <div class="qb-toolbar">
+            <MudSelect T="string"
+                       Value="_itemType"
+                       ValueChanged="OnItemTypeChangedAsync"
+                       Label="类型"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Class="@($"qb-type-select qb-type-{TypeCss(_itemType)}")"
+                       ToStringFunc="@(v => QuotationBaseTypes.LabelOf(v))"
+                       Adornment="Adornment.Start"
+                       AdornmentIcon="@ChipIconOf(_itemType)"
+                       Disabled="_busy || _batchEditMode">
+                @foreach (var t in QuotationBaseTypes.All)
+                {
+                    <MudSelectItem Value="@t.Key">
+                        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="@($"qb-type-item qb-type-{TypeCss(t.Key)}")">
+                            <MudIcon Icon="@ChipIconOf(t.Key)" Size="Size.Small"/>
+                            <span>@t.Label</span>
+                        </MudStack>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+            @* 加号放进条件下拉：选中哪个字段，就追加一个以该字段名为 label 的输入框 *@
+            <MudSelect T="string"
+                       @key="_conditionAddTick"
+                       Value="_pendingColumn"
+                       ValueChanged="OnAddCondition"
+                       Label="＋ 添加条件"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Class="qb-filter-select"
+                       Disabled="_batchEditMode">
+                @foreach (var field in QuotationBaseFilterFields.ForType(_itemType))
+                {
+                    <MudSelectItem Value="@field.Key" Disabled="@IsColumnUsed(field.Key)">@field.Label</MudSelectItem>
+                }
+            </MudSelect>
+            @foreach (var cond in _conditions)
+            {
+                <MudTextField @bind-Value="cond.Keyword"
+                              @key="cond"
+                              Label="@ColumnLabel(cond.Column)"
+                              Placeholder="查询内容"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true"
                               Class="qb-filter-input"
                               OnKeyUp="OnKeyUp"
-                              Disabled="_batchEditMode"/>
+                              Disabled="_batchEditMode"
+                              Adornment="@(_conditions.Count > 1 ? Adornment.End : Adornment.None)"
+                              AdornmentIcon="@Icons.Material.Filled.Close"
+                              OnAdornmentClick="() => RemoveCondition(cond)"/>
+            }
+            <div class="qb-filter-buttons">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="SearchAsync" Disabled="_busy || _batchEditMode">搜索</MudButton>
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearAsync" Disabled="_busy || _batchEditMode">清空</MudButton>
+            </div>
+            @* 弹性间隔：同排有筛选控件时把操作区推到右侧；操作区独占一行时自然靠左 *@
+            <div class="qb-toolbar-spacer"></div>
+            <div class="qb-actions">
                 <MudButton Variant="Variant.Filled"
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Add"
                            Href="@NewHref"
                            Target="_blank"
                            Disabled="_batchEditMode">新建</MudButton>
-            </div>
-            <div class="qb-toolbar-right">
                 <MudButton Variant="Variant.Outlined"
                            StartIcon="@Icons.Material.Filled.Deselect"
                            OnClick="ClearSelection"
@@ -331,31 +343,33 @@
         min-height: 0;
         gap: 12px;
     }
-    .qb-toolbar-grid {
-        display: grid;
-        grid-template-columns: 7fr 5fr;
-        gap: 8px;
+    /* 工具栏：所有控件一条流排下来；操作按钮组靠右，放不下时整组换到下一行 */
+    .qb-toolbar {
+        display: flex;
+        flex-wrap: wrap;
         align-items: center;
+        gap: 8px;
         width: 100%;
         min-width: 0;
     }
-    .qb-toolbar-left,
-    .qb-toolbar-right {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-        min-width: 0;
-    }
-    .qb-toolbar-left { justify-content: flex-start; }
-    .qb-toolbar-right { justify-content: flex-end; }
-    .qb-toolbar-left > *,
-    .qb-toolbar-right > * {
+    .qb-toolbar > * {
         flex: 0 0 auto;
     }
-    @@media (max-width: 960px) {
-        .qb-toolbar-grid { grid-template-columns: 1fr; }
-        .qb-toolbar-right { justify-content: flex-start; }
+    /* 弹性间隔：本行有筛选控件时撑开，把操作区推到最右；操作区独占一行时不撑开，靠左 */
+    .qb-toolbar .qb-toolbar-spacer { flex: 1 1 0; min-width: 0; }
+    .qb-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .qb-actions > * {
+        flex: 0 0 auto;
+    }
+    .qb-filter-select .mud-input-control,
+    .qb-filter-input .mud-input-control {
+        width: 100%;
+        margin-top: 0 !important;
     }
     .qb-exporting {
         display: flex;
@@ -471,8 +485,17 @@
     .qb-type-item.qb-type-cb { color: #ed6c02; }
     .qb-type-item.qb-type-pr { color: #2e7d32; }
     .qb-type-item.qb-type-accessory { color: #7b1fa2; }
-    .qb-filter-select { width: 140px; }
-    .qb-filter-input { width: 200px; }
+    .qb-filter-select, .qb-filter-input { width: 180px; min-width: 180px; }
+    /* 查询/清空为一整组，整组换行不拆开 */
+    .qb-filter-buttons {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        width: 180px;
+        min-width: 180px;
+        flex: 0 0 180px;
+    }
+    .qb-filter-buttons > * { flex: 1 1 0; min-width: 0; }
     .qb-table-wrap {
         flex: 1 1 0;
         min-height: 0;
@@ -658,8 +681,22 @@
     private DateTime _exportUiAt = DateTime.MinValue;
     private double ExportPercent => _exportTotal <= 0 ? 0 : _exportDone * 100.0 / _exportTotal;
     private string _itemType = QuotationBaseTypes.Motor;
-    private string _filterColumn = "Part_No";
-    private string? _keyword;
+
+    /// <summary>多条件筛选：默认一条，字段取当前类型的第一项。</summary>
+    private List<FilterRow> _conditions = [new FilterRow()];
+
+    /// <summary>「＋ 添加条件」下拉的选中值，始终为 null，选完即清空。</summary>
+    private string? _pendingColumn;
+
+    /// <summary>每加一条条件就 +1，用作下拉的 @key，强制它重建回占位状态。</summary>
+    private int _conditionAddTick;
+
+    /// <summary>界面上的一行筛选条件；Column 是字段 Key，随类型变化。</summary>
+    private sealed class FilterRow
+    {
+        public string Column { get; set; } = "Part_No";
+        public string? Keyword { get; set; }
+    }
     private List<QuotationBaseListItemDto> _rows = new();
     private HashSet<QuotationBaseListItemDto> _selected = new();
     private int _skip;
@@ -689,21 +726,40 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender || _ready) return;
-        RestoreFromReturn();
+        await RestoreFromReturn();
         _ready = true;
         StateHasChanged();
     }
 
-    private void RestoreFromReturn()
+    private async Task RestoreFromReturn()
     {
-        var snap = ListUiStateStore.Take(LastListReturn, ListUiStateStore.Keys.QuotationBase);
+        var snap = await ListUiStateStore.TakeOrDefaultAsync(LastListReturn, ListUiStateStore.Keys.QuotationBase);
         if (snap is null) return;
         _rowsPerPage = snap.PageSize > 0 ? snap.PageSize : 20;
-        if (!string.Equals(snap.Extra, _itemType, StringComparison.Ordinal))
+
+        // Extra = 类型 \u001d 多条件串；仅同类型时恢复筛选与页码
+        var parts = (snap.Extra ?? "").Split('\u001d');
+        if (!string.Equals(parts[0], _itemType, StringComparison.Ordinal))
             return;
-        if (!string.IsNullOrWhiteSpace(snap.FilterColumn))
-            _filterColumn = snap.FilterColumn!;
-        _keyword = snap.Keyword;
+
+        var restored = ParseConditions(parts.Length > 1 ? parts[1] : null);
+        if (restored.Count > 0)
+        {
+            _conditions = restored;
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.Keyword))
+        {
+            // 兼容老快照：单条件 FilterColumn + Keyword
+            _conditions =
+            [
+                new FilterRow
+                {
+                    Column = string.IsNullOrWhiteSpace(snap.FilterColumn) ? "Part_No" : snap.FilterColumn!,
+                    Keyword = snap.Keyword
+                }
+            ];
+        }
+
         _currentPage = snap.Page < 0 ? 0 : snap.Page;
     }
 
@@ -712,17 +768,16 @@
         {
             Page = page < 0 ? 0 : page,
             PageSize = pageSize > 0 ? pageSize : 20,
-            FilterColumn = _filterColumn,
-            Keyword = _keyword,
-            Extra = _itemType,
+            FilterColumn = _conditions.Count > 0 ? _conditions[0].Column : "Part_No",
+            Keyword = _conditions.Count > 0 ? _conditions[0].Keyword : null,
+            Extra = _itemType + '\u001d' + (SerializeConditions(_conditions) ?? ""),
         });
 
     private void ApplyType(string? type, bool resetKeyword)
     {
         _itemType = QuotationBaseTypes.Normalize(type);
-        _filterColumn = QuotationBaseFilterFields.ForType(_itemType)[0].Key;
-        if (resetKeyword)
-            _keyword = null;
+        // 字段集随类型变化，切类型后条件整组重建
+        _conditions = [new FilterRow { Column = QuotationBaseFilterFields.ForType(_itemType)[0].Key }];
         _selected.Clear();
         ExitBatchEdit();
     }
@@ -763,10 +818,79 @@
 
     private async Task ClearAsync()
     {
-        _filterColumn = QuotationBaseFilterFields.ForType(_itemType)[0].Key;
-        _keyword = null;
+        // 只清条件值，保留已添加的条件框
+        foreach (var cond in _conditions) cond.Keyword = null;
         await SearchAsync();
     }
+
+    /// <summary>下拉选中一个字段 = 追加一行筛选框，输入框 label 就是字段中文名。</summary>
+    private void OnAddCondition(string? column)
+    {
+        _pendingColumn = null;
+        _conditionAddTick++;
+
+        if (string.IsNullOrWhiteSpace(column)) return;
+        if (IsColumnUsed(column)) return;
+
+        _conditions.Add(new FilterRow { Column = column });
+        // 增删条件后立即记住布局，不必等点查询
+        PersistAsync(_currentPage, _rowsPerPage);
+    }
+
+    /// <summary>删掉指定条件；只剩一条时不允许删。</summary>
+    private void RemoveCondition(FilterRow row)
+    {
+        if (_conditions.Count <= 1) return;
+        _conditions.Remove(row);
+        // 增删条件后立即记住布局，不必等点查询
+        PersistAsync(_currentPage, _rowsPerPage);
+    }
+
+    private bool IsColumnUsed(string column)
+        => _conditions.Any(c => string.Equals(c.Column, column, StringComparison.Ordinal));
+
+    /// <summary>条件字段的中文名，用作输入框 label（字段集随类型变化）。</summary>
+    private string ColumnLabel(string? column)
+    {
+        foreach (var field in QuotationBaseFilterFields.ForType(_itemType))
+        {
+            if (string.Equals(field.Key, column, StringComparison.Ordinal))
+                return field.Label;
+        }
+
+        return "内容";
+    }
+
+    /// <summary>条件压成字符串：条件之间 \u001e，字段与内容之间 \u001f。</summary>
+    private static string? SerializeConditions(List<FilterRow> rows)
+    {
+        var parts = rows
+            .Select(r => r.Column + '\u001f' + (r.Keyword?.Trim() ?? ""))
+            .ToList();
+        return parts.Count == 0 ? null : string.Join('\u001e', parts);
+    }
+
+    private static List<FilterRow> ParseConditions(string? text)
+    {
+        var list = new List<FilterRow>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+
+        foreach (var part in text.Split('\u001e'))
+        {
+            var kv = part.Split('\u001f');
+            if (kv.Length < 1 || string.IsNullOrWhiteSpace(kv[0])) continue;
+            list.Add(new FilterRow { Column = kv[0], Keyword = kv.Length > 1 ? kv[1] : "" });
+        }
+
+        return list;
+    }
+
+    /// <summary>界面条件转查询 DTO：空内容的条件忽略。</summary>
+    private List<ListFilterCondition> ActiveFilters()
+        => _conditions
+            .Where(c => !string.IsNullOrWhiteSpace(c.Keyword))
+            .Select(c => new ListFilterCondition { Column = c.Column, Keyword = c.Keyword!.Trim() })
+            .ToList();
 
     private async Task SearchAsync()
     {
@@ -1094,8 +1218,7 @@
     private QuotationBaseQueryDto BuildQuery() => new()
     {
         ItemType = _itemType,
-        FilterColumn = _filterColumn,
-        Keyword = _keyword,
+        Filters = ActiveFilters(),
         SortLabel = _sortLabel,
         SortDescending = _sortDescending,
     };

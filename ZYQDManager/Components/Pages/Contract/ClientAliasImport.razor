@@ -1,0 +1,116 @@
+@page "/client-alias-import"
+@rendermode InteractiveServer
+@inject ClientAliasService Service
+@inject NavigationManager Nav
+
+<PageTitle>客户别名导入</PageTitle>
+
+<div style="max-width: 600px; margin: 40px auto; padding: 24px; border: 1px solid #e0e0e0; border-radius: 8px; background: #fff;">
+    <h3 style="margin-top: 0;">客户别名（重塑编号）导入</h3>
+    <p style="color: #666; font-size: 13px;">
+        上传 Excel 文件，列顺序：序号 | 客户编号 | 客户名称 | 国家 | 归属客户编号<br/>
+        国家列会被忽略；已存在的相同 客户编号+归属客户编号 会自动跳过。
+    </p>
+
+    <form @onsubmit="OnSubmit" method="post" enctype="multipart/form-data" style="margin: 20px 0;">
+        <InputFile OnChange="OnFileChange" accept=".xlsx" />
+        <div style="margin-top: 16px;">
+            <button type="submit" class="btn-import" disabled="@(_busy || _file is null)">
+                @(_busy ? "导入中…" : "开始导入")
+            </button>
+        </div>
+    </form>
+
+    @if (_resultMsg != null)
+    {
+        <div style="padding: 12px; background: #f0f9eb; color: #67c23a; border-radius: 4px; margin-top: 12px;">
+            @_resultMsg
+        </div>
+    }
+
+    @if (_errorMsg != null)
+    {
+        <div style="padding: 12px; background: #fef0f0; color: #f56c6c; border-radius: 4px; margin-top: 12px;">
+            @_errorMsg
+        </div>
+    }
+</div>
+
+<style>
+    .btn-import {
+        padding: 8px 20px;
+        background: #594ae2;
+        color: #fff;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+    }
+    .btn-import:disabled {
+        background: #ccc;
+        cursor: not-allowed;
+    }
+    .btn-import:hover:not(:disabled) {
+        background: #4a3dd1;
+    }
+</style>
+
+@code {
+    private bool _busy;
+    private string? _resultMsg;
+    private string? _errorMsg;
+    private IBrowserFile? _file;
+
+    private void OnFileChange(InputFileChangeEventArgs e)
+    {
+        _file = e.File;
+        _resultMsg = null;
+        _errorMsg = null;
+    }
+
+    private async Task OnSubmit()
+    {
+        if (_file == null) return;
+        _busy = true;
+        _resultMsg = null;
+        _errorMsg = null;
+        try
+        {
+            var tmpPath = Path.GetTempFileName() + ".xlsx";
+            try
+            {
+                await using (var stream = File.Create(tmpPath))
+                {
+                    await _file.OpenReadStream(maxAllowedSize: 50 * 1024 * 1024).CopyToAsync(stream);
+                }
+
+                var (ok, skip, error) = await Service.ImportFromExcelAsync(
+                    tmpPath, "admin", default);
+
+                if (error != null)
+                {
+                    _errorMsg = error;
+                    Notify.Show("导入失败", Severity.Error);
+                }
+                else
+                {
+                    _resultMsg = $"导入成功 {ok} 条，跳过 {skip} 条";
+                    Notify.Show("导入完成", Severity.Success);
+                }
+            }
+            finally
+            {
+                try { File.Delete(tmpPath); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMsg = ex.Message;
+            Notify.Show("导入失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

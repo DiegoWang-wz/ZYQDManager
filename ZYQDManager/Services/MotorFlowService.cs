@@ -19,17 +19,20 @@ public class MotorFlowService
     private readonly AppRoleService _roles;
     private readonly MotorPermissionService _perm;
     private readonly RdEngineerDirectoryService _directory;
+    private readonly ProjectTodoNotifyService _notify;
 
     public MotorFlowService(
         SqlServerDbContext db,
         AppRoleService roles,
         MotorPermissionService perm,
-        RdEngineerDirectoryService directory)
+        RdEngineerDirectoryService directory,
+        ProjectTodoNotifyService notify)
     {
         _db = db;
         _roles = roles;
         _perm = perm;
         _directory = directory;
+        _notify = notify;
     }
 
     // ==================== 立项单 ====================
@@ -147,7 +150,26 @@ public class MotorFlowService
             comment: comment);
 
         await _db.SaveChangesAsync(ct);
-        return (true, $"已提交给 {engineerName ?? engineerCode}，规格书已推送");
+
+        // 邮件提醒：立项单提交后，规格书就到工程师手里了，链接直接落到规格书页
+        var (mailQueued, _) = await _notify.NotifyAsync(
+            [engineerCode],
+            $"规格书待填写：{ProjectTodoNotifyService.Title(lx.Customer, lx.MotorModelSpec)}",
+            $"{empName ?? empNo} 提交了立项单，请填写规格书。",
+            [
+                ("客户", lx.Customer),
+                ("客户产品编号", lx.CustomerPartCode),
+                ("产品型号", lx.MotorModelSpec),
+                ("品名", lx.Description),
+                ("项目编号", project?.ProjectNo),
+                ("版本", lx.VersionNo),
+                ("提交人", empName ?? empNo),
+                ("提交时间", now.ToString("yyyy-MM-dd HH:mm"))
+            ],
+            $"/project/motor/gg/{Uri.EscapeDataString((gg.DocGuid ?? "").Trim())}",
+            ct);
+
+        return (true, $"已提交给 {engineerName ?? engineerCode}，规格书已推送{ProjectTodoNotifyService.Note(mailQueued)}");
     }
 
     // ==================== 规格书 ====================
@@ -155,6 +177,10 @@ public class MotorFlowService
     /// <summary>
     /// 研发工程师填完规格书，指定研发经理后提交审批。
     /// 指定的经理记到版本上（ManagerEmpNo），承认书审批（节点 6）沿用同一个人，不再重复指派。
+    ///
+    /// 特殊化：立项单工程师属于「设置里配置的研发部门」时，页面不弹选人框，
+    /// 直接把该部门的两名研发经理一起转发（autoManagerEmpNos）。
+    /// 版本上仍记第一位为主审批人，节点 5 的待办按角色落到部门经理组，任一人审批即通过。
     /// </summary>
     public async Task<(bool Ok, string Message)> SubmitGgAsync(
         string ggDocGuid,
@@ -163,7 +189,8 @@ public class MotorFlowService
         string? empNo,
         string? empName,
         CancellationToken ct = default,
-        string? comment = null)
+        string? comment = null,
+        IReadOnlyList<string>? autoManagerEmpNos = null)
     {
         var gg = await _db.MotorGg.FirstOrDefaultAsync(x => x.DocGuid == ggDocGuid && x.DeleteFlag != "X", ct);
         if (gg is null) return (false, "未找到规格书");
@@ -176,6 +203,15 @@ public class MotorFlowService
         // 流程已经退回立项单（节点 1）：规格书这时是留档状态，要等业务员重填并重新提交
         if (await IsWaitingLxAsync(gg.ProjectGuid, gg.VersionNo, ct))
             return (false, "规格书已退回立项单，等业务员重新提交后再提交审批");
+
+        // 自动转发的部门经理组（按配置顺序，第一位作为版本上的主审批人）
+        var autoManagers = (autoManagerEmpNos ?? [])
+            .Select(x => (x ?? "").Trim())
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (autoManagers.Count > 0 && string.IsNullOrWhiteSpace(managerEmpNo))
+            managerEmpNo = autoManagers[0];
 
         if (string.IsNullOrWhiteSpace(managerEmpNo))
             return (false, "请先选择研发经理");
@@ -208,9 +244,97 @@ public class MotorFlowService
             pendingRoleOverride: MotorFlow.RoleRdManager,
             comment: comment);
 
+        // 部门经理组：待办不锁在一个人身上，组内任一经理都能看到并审批
+        if (autoManagers.Count > 1)
+        {
+            version.PendingEmpNo = null;
+            version.PendingRole = MotorFlow.RoleRdManager;
+        }
+
         await _db.SaveChangesAsync(ct);
-        return (true, $"已提交 {managerEmpNo} 审批");
+
+        var managerLabel = string.IsNullOrWhiteSpace(managerName) ? managerEmpNo.Trim() : managerName;
+        if (autoManagers.Count > 1)
+        {
+            var names = await _db.Employees.AsNoTracking()
+                .Where(x => autoManagers.Contains(x.EmpNo))
+                .Select(x => new { x.EmpNo, x.EmpName })
+                .ToListAsync(ct);
+            managerLabel = string.Join("、", autoManagers.Select(m =>
+                names.FirstOrDefault(n => string.Equals((n.EmpNo ?? "").Trim(), m, StringComparison.OrdinalIgnoreCase))?.EmpName ?? m));
+        }
+
+        // 邮件提醒：整组转发时组内每个人都收到，点按钮直接进规格书审批
+        var (mailQueued, _) = await _notify.NotifyAsync(
+            autoManagers.Count > 0 ? autoManagers : [managerEmpNo],
+            $"规格书待审批：{ProjectTodoNotifyService.Title(gg.Customer, gg.MotorModelSpec)}",
+            $"研发工程师 {empName ?? empNo} 提交了规格书，请审批。",
+            [
+                ("客户", gg.Customer),
+                ("客户产品编号", gg.CustomerPartCode),
+                ("产品型号", gg.MotorModelSpec),
+                ("品名", gg.Description),
+                ("版本", gg.VersionNo),
+                ("提交人", empName ?? empNo),
+                ("提交时间", now.ToString("yyyy-MM-dd HH:mm"))
+            ],
+            $"/project/motor/gg/{Uri.EscapeDataString((gg.DocGuid ?? "").Trim())}",
+            ct);
+
+        return (true, $"已提交 {managerLabel} 审批{ProjectTodoNotifyService.Note(mailQueued)}");
     }
+
+    /// <summary>
+    /// 规格书提交时自动转发的研发经理组：按立项单工程师的部门从
+    /// <see cref="ProjectSpecialSettings"/> 取。
+    /// 没有配置的部门返回空，调用方回退到原来的选人弹窗。
+    /// </summary>
+    public async Task<List<(string EmpNo, string Name)>> GetDepartmentManagersAsync(
+        string? projectGuid, string? versionNo, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(projectGuid)) return [];
+
+        var lxQuery = _db.MotorLx.AsNoTracking()
+            .Where(x => x.ProjectGuid == projectGuid.Trim() && x.DeleteFlag != "X");
+        if (!string.IsNullOrWhiteSpace(versionNo))
+            lxQuery = lxQuery.Where(x => x.VersionNo == versionNo.Trim());
+
+        var engineer = await lxQuery
+            .OrderByDescending(x => x.Id)
+            .Select(x => x.EngineerCode)
+            .FirstOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(engineer)) return [];
+
+        var department = await _db.Employees.AsNoTracking()
+            .Where(x => x.EmpNo == engineer.Trim())
+            .Select(x => x.Department)
+            .FirstOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(department)) return [];
+
+        var managers = ProjectSpecialSettings.ManagersOfDepartment(department).ToList();
+        if (managers.Count == 0) return [];
+
+        var names = await _db.Employees.AsNoTracking()
+            .Where(x => managers.Contains(x.EmpNo))
+            .Select(x => new { x.EmpNo, x.EmpName })
+            .ToListAsync(ct);
+
+        return managers
+            .Select(m => (m, names.FirstOrDefault(n =>
+                string.Equals((n.EmpNo ?? "").Trim(), m, StringComparison.OrdinalIgnoreCase))?.EmpName ?? m))
+            .ToList();
+    }
+
+    /// <summary>该工号是不是本项目工程师所属部门的研发经理（节点 5/9 共用）。</summary>
+    public async Task<bool> IsDepartmentManagerAsync(
+        string? projectGuid, string? versionNo, string? empNo, CancellationToken ct = default)
+    {
+        var managers = await GetDepartmentManagersAsync(projectGuid, versionNo, ct);
+        var me = (empNo ?? "").Trim();
+        return me.Length > 0
+               && managers.Any(x => string.Equals(x.EmpNo, me, StringComparison.OrdinalIgnoreCase));
+    }
+
 
     /// <summary>研发经理审批通过规格书：转入待业务员回传签字版。</summary>
     public async Task<(bool Ok, string Message)> ApproveGgAsync(
@@ -251,7 +375,26 @@ public class MotorFlowService
             comment: comment);
 
         await _db.SaveChangesAsync(ct);
-        return (true, "审批通过，已通知业务员回传签字版");
+
+        // 邮件提醒：规格书审批通过，提醒业务员回传签字版
+        var ownerEmpNo = lx?.CreatePersonCode ?? gg.CreatePersonCode;
+        var (mailQueued, _) = await _notify.NotifyAsync(
+            [ownerEmpNo],
+            $"规格书待回传签字版：{ProjectTodoNotifyService.Title(gg.Customer, gg.MotorModelSpec)}",
+            $"{empName ?? empNo} 已审批通过规格书，请回传签字版。",
+            [
+                ("客户", gg.Customer),
+                ("客户产品编号", gg.CustomerPartCode),
+                ("产品型号", gg.MotorModelSpec),
+                ("品名", gg.Description),
+                ("版本", gg.VersionNo),
+                ("审批人", empName ?? empNo),
+                ("审批时间", now.ToString("yyyy-MM-dd HH:mm"))
+            ],
+            $"/project/motor/gg/{Uri.EscapeDataString((gg.DocGuid ?? "").Trim())}",
+            ct);
+
+        return (true, $"审批通过，已通知业务员回传签字版{ProjectTodoNotifyService.Note(mailQueued)}");
     }
 
     /// <summary>
@@ -361,7 +504,32 @@ public class MotorFlowService
             gg.ProjectGuid, gg.VersionNo, fromNodeGg, rejectTo, empNo, toEmpNo, comment, now, ct);
 
         await _db.SaveChangesAsync(ct);
-        return (true, Same(targetStatus, MotorFlow.LxDraft) ? "已退回到立项单" : "已退回给工程师");
+
+        // 邮件提醒：通知被退回的人（业务员重填立项单 / 工程师重填规格书）
+        var rejectTargets = await ResolveNotifyTargetsAsync(toEmpNo, toRole, ct);
+        var rejectLink = Same(targetStatus, MotorFlow.LxDraft)
+            ? $"/project/motor/lx/{Uri.EscapeDataString((lx?.DocGuid ?? "").Trim())}"
+            : $"/project/motor/gg/{Uri.EscapeDataString((gg.DocGuid ?? "").Trim())}";
+        var (rejectMailQueued, _) = await _notify.NotifyAsync(
+            rejectTargets,
+            $"规格书被退回：{ProjectTodoNotifyService.Title(gg.Customer, gg.MotorModelSpec)}",
+            $"{empName ?? empNo} 退回了规格书，请重新处理。退回原因：{comment}",
+            [
+                ("客户", gg.Customer),
+                ("客户产品编号", gg.CustomerPartCode),
+                ("产品型号", gg.MotorModelSpec),
+                ("品名", gg.Description),
+                ("版本", gg.VersionNo),
+                ("退回人", empName ?? empNo),
+                ("退回时间", now.ToString("yyyy-MM-dd HH:mm")),
+                ("退回原因", comment)
+            ],
+            rejectLink,
+            ct);
+
+        return (true, Same(targetStatus, MotorFlow.LxDraft)
+            ? $"已退回到立项单{ProjectTodoNotifyService.Note(rejectMailQueued)}"
+            : $"已退回给工程师{ProjectTodoNotifyService.Note(rejectMailQueued)}");
     }
 
     // ==================== 承认书 ====================
@@ -409,33 +577,29 @@ public class MotorFlowService
         if (manager.Length == 0)
             return (false, "该版本还没有指派研发经理，请先在规格书提交审批时选定");
 
-        // 终审人（销售经理）：提交时自动取当前唯一一位，研发经理通过后自动流转到他那里
-        var final = (version.FinalEmpNo ?? "").Trim();
-        if (final.Length == 0)
+        // 终审人（销售经理）：提交时取当前在任的销售经理；
+        // 版本上已有的人如果已不再是销售经理（角色被改掉），重新自动取人并覆盖，避免流程再流到已失效的人那里
+        var currentFinal = (version.FinalEmpNo ?? "").Trim();
+        var final = currentFinal;
+        if (final.Length == 0 && !string.IsNullOrWhiteSpace(finalEmpNo))
         {
-            if (!string.IsNullOrWhiteSpace(finalEmpNo))
-                final = finalEmpNo.Trim();
-
-            if (final.Length == 0)
-            {
-                var (_, finalCandidates, _) = await _directory.QueryByRoleAsync(
-                    MotorFlow.RoleFinalApprover, null, ct);
-                var auto = finalCandidates.FirstOrDefault();
-                if (auto is null)
-                    return (false, "没有可用的销售经理账号，无法提交承认书审批");
-
-                final = auto.EmpNo;
-            }
-            else
-            {
-                // finalName 已废弃，只存工号
-            }
-
+            final = finalEmpNo.Trim();
             if (!await HasDirectoryRoleAsync(MotorFlow.RoleFinalApprover, final, ct))
                 return (false, "所选人员不是销售经理，请确认其账号角色维护正确");
-
-            version.FinalEmpNo = final;
         }
+
+        if (final.Length == 0 || !await HasDirectoryRoleAsync(MotorFlow.RoleFinalApprover, final, ct))
+        {
+            var (_, finalCandidates, _) = await _directory.QueryByRoleAsync(
+                MotorFlow.RoleFinalApprover, null, ct);
+            var auto = finalCandidates.FirstOrDefault();
+            if (auto is null)
+                return (false, "没有可用的销售经理账号，无法提交承认书审批");
+
+            final = auto.EmpNo;
+        }
+
+        version.FinalEmpNo = final;
 
         var now = DateTime.Now;
         cr.Status = MotorFlow.CrPendingManager;
@@ -458,7 +622,25 @@ public class MotorFlowService
             comment: comment);
 
         await _db.SaveChangesAsync(ct);
-        return (true, "已提交研发经理审批");
+
+        // 邮件提醒：通知研发经理审批承认书
+        var (mailQueued, _) = await _notify.NotifyAsync(
+            [manager],
+            $"承认书待审批：{ProjectTodoNotifyService.Title(cr.Customer, cr.MotorModelSpec)}",
+            $"{empName ?? empNo} 提交了承认书，请审批。",
+            [
+                ("客户", cr.Customer),
+                ("客户产品编号", cr.CustomerPartCode),
+                ("产品型号", cr.MotorModelSpec),
+                ("品名", cr.Description),
+                ("版本", cr.VersionNo),
+                ("提交人", empName ?? empNo),
+                ("提交时间", now.ToString("yyyy-MM-dd HH:mm"))
+            ],
+            $"/project/motor/cr/{Uri.EscapeDataString((cr.DocGuid ?? "").Trim())}",
+            ct);
+
+        return (true, $"已提交研发经理审批{ProjectTodoNotifyService.Note(mailQueued)}");
     }
 
     /// <summary>审批承认书。第一级通过转蒋经理，第二级通过转业务员回传签字版。</summary>
@@ -484,11 +666,22 @@ public class MotorFlowService
                 cr.ProjectGuid, cr.VersionNo, empNo, final: false, ct);
             if (assignError is not null) return (false, assignError);
 
-            // 本版终审人由业务员提交承认书时选定，没指定就别往下放
+            // 本版终审人由业务员提交承认书时选定；若该人已不再是销售经理（角色被改掉），
+            // 这里自动换成当前在任的销售经理并写回版本，避免流转到已失效的账号上。
             var versionForFinal = await EnsureVersionAsync(cr.ProjectGuid, cr.VersionNo, empNo, ct);
             var finalEmpNo = (versionForFinal.FinalEmpNo ?? "").Trim();
-            if (finalEmpNo.Length == 0)
-                return (false, "该版本还没有指定终审人，请退回业务员重新提交时选定");
+            if (finalEmpNo.Length == 0
+                || !await HasDirectoryRoleAsync(MotorFlow.RoleFinalApprover, finalEmpNo, ct))
+            {
+                var (_, finalCandidates, _) = await _directory.QueryByRoleAsync(
+                    MotorFlow.RoleFinalApprover, null, ct);
+                var auto = finalCandidates.FirstOrDefault();
+                if (auto is null)
+                    return (false, "没有可用的销售经理账号，无法流转承认书终审");
+
+                finalEmpNo = auto.EmpNo;
+                versionForFinal.FinalEmpNo = finalEmpNo;
+            }
 
             cr.Status = MotorFlow.CrPendingJiang;
             cr.ManagerCode = empNo;
@@ -533,7 +726,54 @@ public class MotorFlowService
             now, empNo, ct, comment: comment);
 
         await _db.SaveChangesAsync(ct);
-        return (true, Same(cr.Status, MotorFlow.CrPendingJiang) ? "已通过，转销售经理终审" : "审批通过，已通知业务员回传签字版");
+
+        // 邮件提醒：第一级通过 → 通知销售经理终审；终审通过 → 通知业务员回传签字版
+        int mailQueued;
+        if (Same(cr.Status, MotorFlow.CrPendingJiang))
+        {
+            var finalEmpNo = (await _db.ProjectVersions.AsNoTracking()
+                .Where(x => x.ProjectGuid == cr.ProjectGuid && x.VersionNo == cr.VersionNo)
+                .Select(x => x.FinalEmpNo)
+                .FirstOrDefaultAsync(ct) ?? "").Trim();
+            (mailQueued, _) = await _notify.NotifyAsync(
+                [finalEmpNo],
+                $"承认书待终审：{ProjectTodoNotifyService.Title(cr.Customer, cr.MotorModelSpec)}",
+                $"{empName ?? empNo} 已审批通过承认书，请终审。",
+                [
+                    ("客户", cr.Customer),
+                    ("客户产品编号", cr.CustomerPartCode),
+                    ("产品型号", cr.MotorModelSpec),
+                    ("品名", cr.Description),
+                    ("版本", cr.VersionNo),
+                    ("审批人", empName ?? empNo),
+                    ("审批时间", now.ToString("yyyy-MM-dd HH:mm"))
+                ],
+                $"/project/motor/cr/{Uri.EscapeDataString((cr.DocGuid ?? "").Trim())}",
+                ct);
+        }
+        else
+        {
+            var ownerEmpNo = lx?.CreatePersonCode ?? cr.CreatePersonCode;
+            (mailQueued, _) = await _notify.NotifyAsync(
+                [ownerEmpNo],
+                $"承认书待回传签字版：{ProjectTodoNotifyService.Title(cr.Customer, cr.MotorModelSpec)}",
+                $"{empName ?? empNo} 已终审通过承认书，请回传签字版。",
+                [
+                    ("客户", cr.Customer),
+                    ("客户产品编号", cr.CustomerPartCode),
+                    ("产品型号", cr.MotorModelSpec),
+                    ("品名", cr.Description),
+                    ("版本", cr.VersionNo),
+                    ("审批人", empName ?? empNo),
+                    ("审批时间", now.ToString("yyyy-MM-dd HH:mm"))
+                ],
+                $"/project/motor/cr/{Uri.EscapeDataString((cr.DocGuid ?? "").Trim())}",
+                ct);
+        }
+
+        return (true, Same(cr.Status, MotorFlow.CrPendingJiang)
+            ? $"已通过，转销售经理终审{ProjectTodoNotifyService.Note(mailQueued)}"
+            : $"审批通过，已通知业务员回传签字版{ProjectTodoNotifyService.Note(mailQueued)}");
     }
 
     /// <summary>
@@ -601,7 +841,29 @@ public class MotorFlowService
         cr.UpdatePersonCode = empNo;
 
         await _db.SaveChangesAsync(ct);
-        return (true, Same(targetStatus, MotorFlow.CrPendingManager) ? "已退回研发经理" : "已退回业务员重编");
+
+        // 邮件提醒：通知被退回的人（研发经理 / 业务员）
+        var rejectTargets = await ResolveNotifyTargetsAsync(toEmpNo, toRole, ct);
+        var (rejectMailQueued, _) = await _notify.NotifyAsync(
+            rejectTargets,
+            $"承认书被退回：{ProjectTodoNotifyService.Title(cr.Customer, cr.MotorModelSpec)}",
+            $"{empName ?? empNo} 退回了承认书，请重新处理。退回原因：{comment}",
+            [
+                ("客户", cr.Customer),
+                ("客户产品编号", cr.CustomerPartCode),
+                ("产品型号", cr.MotorModelSpec),
+                ("品名", cr.Description),
+                ("版本", cr.VersionNo),
+                ("退回人", empName ?? empNo),
+                ("退回时间", now.ToString("yyyy-MM-dd HH:mm")),
+                ("退回原因", comment)
+            ],
+            $"/project/motor/cr/{Uri.EscapeDataString((cr.DocGuid ?? "").Trim())}",
+            ct);
+
+        return (true, Same(targetStatus, MotorFlow.CrPendingManager)
+            ? $"已退回研发经理{ProjectTodoNotifyService.Note(rejectMailQueued)}"
+            : $"已退回业务员重编{ProjectTodoNotifyService.Note(rejectMailQueued)}");
     }
 
     /// <summary>
@@ -628,7 +890,10 @@ public class MotorFlowService
             return (false, "版本已归档，不能退回");
 
         var fromNode = MotorNode.Normalize(version.CurrentNode);
-        if (toNode >= fromNode)
+        // 「指派研发工程师」(2) 是提交立项单时的伴随节点，停不住：
+        // 退回到立项单阶段一律落节点 1，和页面锁定、IsWaitingLxAsync 的口径保持一致。
+        var target = MotorNode.NormalizeResting(toNode);
+        if (target >= fromNode)
             return (false, "只能退回到当前节点之前的节点");
 
         // 权限：当前节点待办人本人；角色节点还要有对应角色，避免别人替审批人乱退
@@ -663,18 +928,18 @@ public class MotorFlowService
             _ => cr?.Status
         };
 
-        ResetDocsForReject(toNode, lx, gg, cr, now, empNo);
+        ResetDocsForReject(target, lx, gg, cr, now, empNo);
 
         // 目标节点的接手人：工程师节点用立项单上的人，审批节点沿用版本已指派的人
         var (pendingEmp, pendingRole) = MotorNode.PendingOf(
-            toNode, project?.OwnerEmpNo, lx?.EngineerCode, version.FinalEmpNo);
-        if (toNode is MotorNode.GgApprove or MotorNode.CrApprove
+            target, project?.OwnerEmpNo, lx?.EngineerCode, version.FinalEmpNo);
+        if (target is MotorNode.GgApprove or MotorNode.CrApprove
             && !string.IsNullOrWhiteSpace(version.ManagerEmpNo))
         {
             pendingEmp = version.ManagerEmpNo.Trim();
             pendingRole = MotorFlow.RoleRdManager;
         }
-        if (toNode == MotorNode.CrFinal && !string.IsNullOrWhiteSpace(version.FinalEmpNo))
+        if (target == MotorNode.CrFinal && !string.IsNullOrWhiteSpace(version.FinalEmpNo))
             pendingEmp = version.FinalEmpNo.Trim();
 
         if (lx is not null)
@@ -691,19 +956,44 @@ public class MotorFlowService
             _ => cr?.DocGuid
         };
         AddFlow(projectGuid, MotorNode.DocKind(fromNode), fromDocGuid ?? "", versionNo,
-            MotorFlow.ActionReject, RejectStepCode(toNode), empNo, pendingEmp, pendingRole,
+            MotorFlow.ActionReject, RejectStepCode(target), empNo, pendingEmp, pendingRole,
             comment, MotorFlow.TodoPending, now, prevStepCode: fromStatus);
 
-        await MoveNodeAsync(projectGuid, versionNo, toNode, now, empNo, ct,
+        await MoveNodeAsync(projectGuid, versionNo, target, now, empNo, ct,
             pendingEmpNoOverride: pendingEmp,
             pendingRoleOverride: pendingRole,
             engineerEmpNoOverride: lx?.EngineerCode);
 
         await WriteRejectLogAsync(
-            projectGuid, versionNo, fromNode, toNode, empNo, pendingEmp, comment, now, ct);
+            projectGuid, versionNo, fromNode, target, empNo, pendingEmp, comment, now, ct);
 
         await _db.SaveChangesAsync(ct);
-        return (true, $"已退回到「{MotorNode.RejectTitle(toNode)}」");
+
+        // 邮件提醒：通知被退回到的那个节点的接手人
+        var rejectTargets = await ResolveNotifyTargetsAsync(pendingEmp, pendingRole, ct);
+        var targetKind = MotorNode.DocKind(target);
+        var targetDocGuid = Same(targetKind, MotorFlow.DocLx) ? lx?.DocGuid
+            : Same(targetKind, MotorFlow.DocGg) ? gg?.DocGuid
+            : cr?.DocGuid;
+        var targetUrl = $"/project/motor/{targetKind.ToLowerInvariant()}/{Uri.EscapeDataString((targetDocGuid ?? "").Trim())}";
+        var (rejectMailQueued, _) = await _notify.NotifyAsync(
+            rejectTargets,
+            $"项目被退回至「{MotorNode.RejectTitle(target)}」：{ProjectTodoNotifyService.Title(lx?.Customer ?? gg?.Customer ?? cr?.Customer, lx?.MotorModelSpec ?? gg?.MotorModelSpec ?? cr?.MotorModelSpec)}",
+            $"{empName ?? empNo} 将项目退回至「{MotorNode.RejectTitle(target)}」，请重新处理。退回原因：{comment}",
+            [
+                ("客户", lx?.Customer ?? gg?.Customer ?? cr?.Customer),
+                ("客户产品编号", lx?.CustomerPartCode ?? gg?.CustomerPartCode ?? cr?.CustomerPartCode),
+                ("产品型号", lx?.MotorModelSpec ?? gg?.MotorModelSpec ?? cr?.MotorModelSpec),
+                ("品名", lx?.Description ?? gg?.Description ?? cr?.Description),
+                ("版本", versionNo),
+                ("退回人", empName ?? empNo),
+                ("退回时间", now.ToString("yyyy-MM-dd HH:mm")),
+                ("退回原因", comment)
+            ],
+            targetUrl,
+            ct);
+
+        return (true, $"已退回到「{MotorNode.RejectTitle(target)}」{ProjectTodoNotifyService.Note(rejectMailQueued)}");
     }
 
     /// <summary>退回目标节点对应的单据状态，用来给立项单页识别「这一步刚被退回」。</summary>
@@ -1259,6 +1549,21 @@ public class MotorFlowService
         return await _directory.FindAsync(empNo.Trim(), roleCode, ct) is not null;
     }
 
+    /// <summary>
+    /// 邮件收件人：有指定工号就发给他；没有（角色待办节点，如研发经理组）就发给该角色的全部成员。
+    /// </summary>
+    private async Task<List<string>> ResolveNotifyTargetsAsync(
+        string? empNo, string? roleCode, CancellationToken ct)
+    {
+        var code = (empNo ?? "").Trim();
+        if (code.Length > 0) return [code];
+
+        if (string.IsNullOrWhiteSpace(roleCode)) return [];
+
+        var (_, list, _) = await _directory.QueryByRoleAsync(roleCode, null, ct);
+        return list.Select(x => x.EmpNo).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
+    }
+
     /// <summary>当前登录人是否具备某个审批角色（页面判断按钮显隐用）。</summary>
     public Task<bool> CurrentUserHasRoleAsync(string roleCode, CancellationToken ct = default)
         => _roles.CurrentUserHasRoleAsync(roleCode, ct);
@@ -1353,7 +1658,8 @@ public class MotorFlowService
 
         return version is not null
                && MotorNode.IsValid(version.CurrentNode)
-               && MotorNode.Normalize(version.CurrentNode) == MotorNode.LxCreate;
+               // 节点 1 是正常退回目标；历史数据停在节点 2（指派研发工程师）时同样算「等业务员重填」
+               && MotorNode.Normalize(version.CurrentNode) <= MotorNode.AssignEngineer;
     }
 
     /// <summary>

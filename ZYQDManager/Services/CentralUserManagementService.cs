@@ -115,6 +115,24 @@ public class CentralUserManagementService
             ct);
     }
 
+    /// <summary>
+    /// 本人自助切换身份（业务员 / 检测员 / 研发工程师）。
+    /// 走 self 接口：普通账号没有 CentralUsersAdmin 权限，调管理端 save 会被 403。
+    /// </summary>
+    public async Task<(bool Ok, string? Message)> SaveSelfRoleAsync(
+        string role,
+        Dictionary<string, ControlPermissionApiDto>? controls = null,
+        CancellationToken ct = default)
+        => await SendAsync(
+            HttpMethod.Post,
+            _api.Relative("users/self/permissions/" + CentralApiOptions.AppSystemKey + "/role"),
+            new SelfRoleRequestDto
+            {
+                Role = string.IsNullOrWhiteSpace(role) ? "operator" : role.Trim(),
+                Controls = controls
+            },
+            ct);
+
     [Obsolete("Use SaveAppPermissionsAsync to preserve Controls")]
     public async Task<(bool Ok, string? Message)> SaveAppRoleAsync(
         string empNo, string role, CancellationToken ct = default)

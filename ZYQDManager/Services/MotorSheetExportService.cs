@@ -94,8 +94,11 @@ public class MotorSheetExportService
         return BuildCrLegacy(head, extra);
     }
 
-    /// <summary>两份模板表头以下的行偏移恒为 3，参数表起始行不同，其余按偏移推。</summary>
-    private const int GgParamStart = 33;
+    /// <summary>
+    /// 参数表首行（Row(0) 对应的行）：规格书模板第 32 行「输入电压」，
+    /// 承认书模板第 30 行「输入电压」，其余行按偏移推。
+    /// </summary>
+    private const int GgParamStart = 32;
     private const int CrParamStart = 30;
 
     /// <summary>
@@ -135,7 +138,6 @@ public class MotorSheetExportService
             ["C" + Row(35)] = Field(extra, MotorDocKeys.Warranty),
             ["C" + Row(36)] = Field(extra, MotorDocKeys.SpecialFunction),
             ["C" + Row(37)] = Field(extra, MotorDocKeys.OtherRequirement),
-
             // 二、产品使用工况
             ["C" + Row(43)] = Field(extra, MotorDocKeys.WorkingTemp),
             ["C" + Row(44)] = Field(extra, MotorDocKeys.Esd),
@@ -143,6 +145,10 @@ public class MotorSheetExportService
             ["C" + Row(46)] = Field(extra, MotorDocKeys.InterfaceDim),
             ["C" + Row(47)] = Field(extra, MotorDocKeys.CustomerLoad)
         };
+
+        // 规格书模板末尾新增「⑨ 其他 Other / 自定义功能」行（第 138、139 行）；承认书模板没有该行
+        if (!approval)
+            cells["C" + Row(107)] = Field(extra, MotorDocKeys.CustomizableFunctions);
 
         // 三、选配配件（模板预置 4 行：遥控器 / 皇冠 / 转轮 / 电池棒）
         for (var i = 0; i < extra.Accessories.Count && i < 4; i++)
@@ -367,7 +373,6 @@ public class MotorSheetExportService
             ["C29"] = lx.CrownAndDrive,
             ["C30"] = Format("{0}分钟", lx.MaxRunningTime),
             ["C31"] = lx.RemoteController,
-            ["C32"] = Applications(lx),
             ["C33"] = UsageEnvText(lx),
             ["C34"] = MarketText(lx),
             ["C35"] = PrototypeNeededText(lx),
@@ -378,34 +383,52 @@ public class MotorSheetExportService
             ["C40"] = lx.OtherRequirement
         };
 
-        // 08~15 这几行是多选：模板里没印选项（空白行），按下面的候选整排画出来，
-        // 选中的打 ☑、没选的留 ☐，单据上看得出还有哪些可选项。
+        // 08~15、25 这几行是多选：模板里没印选项（空白行），按下面的候选整排画出来；
+        // 产品应用场合这行模板虽然印着全部选项，也走同一套勾选，别只写入已选值把候选抹掉。
         var checks = new Dictionary<string, string?>
         {
-            ["C15"] = JoinComma(lx.RemoteFrequency, lx.RemoteFrequencyOther),
-            ["C16"] = lx.RemoteTechnology,
-            ["C17"] = JoinComma(lx.RemoteProtocol, lx.RemoteProtocolOther),
-            ["C18"] = lx.MotorFunction,
-            ["C19"] = JoinComma(lx.SmartModule, lx.SmartModuleOther),
-            ["C20"] = JoinComma(lx.IpLevel, lx.IpLevelOther),
-            ["C21"] = lx.FastCharge,
-            ["C22"] = lx.InputPower
+            ["C15"] = MotorProjectOptions.NormalizeList(
+                JoinComma(lx.RemoteFrequency, lx.RemoteFrequencyOther), MotorProjectOptions.RadioFrequencyChoices),
+            ["C16"] = MotorProjectOptions.NormalizeList(lx.RemoteTechnology, MotorProjectOptions.RadioTechnologies),
+            ["C17"] = MotorProjectOptions.NormalizeList(
+                JoinComma(lx.RemoteProtocol, lx.RemoteProtocolOther), MotorProjectOptions.Protocols),
+            ["C18"] = MotorProjectOptions.NormalizeList(lx.MotorFunction, MotorProjectOptions.Functions),
+            ["C19"] = MotorProjectOptions.NormalizeList(
+                JoinComma(lx.SmartModule, lx.SmartModuleOther), MotorProjectOptions.SmartModules),
+            ["C20"] = MotorProjectOptions.NormalizeList(
+                JoinComma(lx.IpLevel, lx.IpLevelOther), MotorProjectOptions.IpLevels),
+            ["C21"] = MotorProjectOptions.NormalizeList(lx.FastCharge, MotorProjectOptions.YesNo),
+            ["C22"] = MotorProjectOptions.NormalizeList(lx.InputPower, MotorProjectOptions.InputPowers),
+            ["C32"] = ApplicationChecks(lx)
         };
 
         var candidates = new Dictionary<string, string?>
         {
-            ["C15"] = "433.92 MHz|447.x MHz|868.x MHz|Other",
-            ["C16"] = "None|单向Single-way|双向Bi-directional",
-            ["C17"] = "捷昌Standard|客户Customized|其它Other",
-            ["C18"] = "None|RS485|干触点Dry Contact|强电开关Power Switch|其它Other",
-            ["C19"] = "蓝牙|WiFi|Zigbee|其它Matter",
-            ["C20"] = "IP40|IP44|IP45|IP66|IP67|IP68|IP20|IP69K|其它",
-            ["C21"] = "是Yes|否No",
-            ["C22"] = "AC110V/60Hz|AC230V/50Hz|AC100-240V|Adapter12V/2A|Adapter12V/3A|Adapter12V/4A|"
-                      + "Adapter8.4V/1A|Li-onBattery2cell|Li-onBattery3cell|Li-onBattery4cell|Adapter24V/1A"
+            ["C15"] = MotorProjectOptions.CandidateText(MotorProjectOptions.RadioFrequencyChoices),
+            ["C16"] = MotorProjectOptions.CandidateText(MotorProjectOptions.RadioTechnologies),
+            ["C17"] = MotorProjectOptions.CandidateText(MotorProjectOptions.Protocols),
+            ["C18"] = MotorProjectOptions.CandidateText(MotorProjectOptions.Functions),
+            ["C19"] = MotorProjectOptions.CandidateText(MotorProjectOptions.SmartModules),
+            ["C20"] = MotorProjectOptions.CandidateText(MotorProjectOptions.IpLevels),
+            ["C21"] = MotorProjectOptions.CandidateText(MotorProjectOptions.YesNo),
+            ["C22"] = MotorProjectOptions.CandidateText(MotorProjectOptions.InputPowers),
+            ["C32"] = MotorProjectOptions.CandidateText(MotorProjectOptions.Applications)
         };
 
-        return ExcelTemplateWriter.TryFill(TemplatePath("电机立项单.xlsx"), cells, checks, null, candidates, out var bytes)
+        // 模板里写死行高的行：候选/模板原文换行后高度不够，旧导出会把最后几行裁掉或叠在一起；
+        // 38 行（产品特殊功能）、40 行（客户特殊要求）是大文本，按字数动态估算行高，避免显示不全。
+        var rowHeights = new Dictionary<int, double>
+        {
+            [22] = 52,
+            [32] = 88
+        };
+        var specialFuncHeight = EstimateRowHeight(lx.SpecialFunction, charsPerLine: 70);
+        if (specialFuncHeight > 20) rowHeights[38] = specialFuncHeight;
+        var otherReqHeight = EstimateRowHeight(lx.OtherRequirement, charsPerLine: 70);
+        if (otherReqHeight > 20) rowHeights[40] = otherReqHeight;
+
+        return ExcelTemplateWriter.TryFill(
+                TemplatePath("电机立项单.xlsx"), cells, checks, null, candidates, rowHeights, out var bytes)
             ? bytes
             : null;
     }
@@ -624,6 +647,12 @@ public class MotorSheetExportService
         HeadRow(ws, "产品特殊功能 Special Function", Field(extra, MotorDocKeys.SpecialFunction));
         HeadRow(ws, "客户特殊要求 Other Requirement", Field(extra, MotorDocKeys.OtherRequirement));
 
+        if (!includeSampleChecks)
+        {
+            Section(ws, "⑨ 其他 Other");
+            HeadRow(ws, "自定义功能 Customizable functions", Field(extra, MotorDocKeys.CustomizableFunctions));
+        }
+
         Section(ws, "二、产品使用工况 Product Operating Conditions");
         HeadRow(ws, "使用环境 Application", Join(Field(extra, MotorDocKeys.UsageEnv), Field(extra, "usageOther")));
         HeadRow(ws, "IP 等级 IP Degree", Join(Field(extra, MotorDocKeys.IpDegree), Field(extra, "ipOther")));
@@ -792,7 +821,7 @@ public class MotorSheetExportService
         range.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
     }
 
-    /// <summary>标签 + 值：标签合并 A:B，值合并 C:E。</summary>
+    /// <summary>标签 + 值：标签合并 A:B，值合并 C:E。长文本自动换行并加高行高。</summary>
     private static void HeadRow(IXLWorksheet ws, string label, string? value)
     {
         var r = ws.LastRowUsed()!.RowNumber() + 1;
@@ -801,6 +830,9 @@ public class MotorSheetExportService
         ws.Cell(r, 3).Value = value ?? "";
         ws.Range(r, 3, r, 5).Merge();
         Body(ws.Range(r, 1, r, 5));
+        ws.Row(r).AdjustToContents();
+        if (ws.Row(r).Height < 18)
+            ws.Row(r).Height = 18;
     }
 
     private static void SubHeader(IXLWorksheet ws, params string[] cells)
@@ -859,6 +891,25 @@ public class MotorSheetExportService
     }
 
     // ==================== 小工具 ====================
+
+    /// <summary>
+    /// 按文本长度估算模板内一行需要的行高（磅值）。
+    /// 每行约 <paramref name="charsPerLine"/> 个汉字，行高约 15 磅/行，最低 20 磅。
+    /// </summary>
+    private static double EstimateRowHeight(string? text, int charsPerLine)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return 20;
+        var lines = 1;
+        // 先按已有换行拆分
+        var parts = text.Split(['\r', '\n'], StringSplitOptions.None);
+        foreach (var p in parts)
+        {
+            if (p.Length <= charsPerLine) continue;
+            lines += (p.Length - 1) / charsPerLine;
+        }
+        lines += parts.Length - 1;
+        return Math.Max(20, lines * 15.0 + 4);
+    }
 
     private static string? Field(MotorDocExtra extra, string key)
         => extra.Fields.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
@@ -953,6 +1004,33 @@ public class MotorSheetExportService
             .Select(x => x!.Trim())
             .ToList();
         return list.Count == 0 ? null : string.Join("、", list);
+    }
+
+    /// <summary>
+    /// 产品应用场合的勾选值。立项单编辑页曾把 Application1~10 存成 True/False 标记，
+    /// 后来改成直接存选项文本；这里两种都认，再归一到共享词表。
+    /// </summary>
+    private static string? ApplicationChecks(MotorLxModel lx)
+    {
+        var fields = new[]
+        {
+            lx.Application1, lx.Application2, lx.Application3, lx.Application4, lx.Application5,
+            lx.Application6, lx.Application7, lx.Application8, lx.Application9, lx.Application10
+        };
+
+        var values = new List<string>();
+        for (var i = 0; i < fields.Length && i < MotorProjectOptions.Applications.Count; i++)
+        {
+            var text = fields[i]?.Trim();
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            if (string.Equals(text, "False", StringComparison.OrdinalIgnoreCase) || text == "0") continue;
+
+            values.Add(string.Equals(text, "True", StringComparison.OrdinalIgnoreCase) || text == "1"
+                ? MotorProjectOptions.Applications[i].Value
+                : text);
+        }
+
+        return MotorProjectOptions.NormalizeList(string.Join(",", values), MotorProjectOptions.Applications);
     }
 
     private static string? Certifications(MotorLxModel lx)

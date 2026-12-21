@@ -31,6 +31,10 @@ public sealed class RemoteLxListDto
     public string? Customer { get; set; }
     public string? DemandPerson { get; set; }
     public string? CustomerPartCode { get; set; }
+
+    /// <summary>项目编号（项目主表 ProjectNo），销售经理填写。</summary>
+    public string? ProjectNo { get; set; }
+
     public string? MotorModelSpec { get; set; }
     public string? Description { get; set; }
 
@@ -59,6 +63,11 @@ public sealed class RemoteLxListDto
     /// 判定规则见 <see cref="Utilities.RemoteNode.IsMine"/>。
     /// </summary>
     public bool IsMyTodo { get; set; }
+
+    /// <summary>
+    /// 这一版最后一次流转是不是「退回」：为 true 时当前处理人标成「被退回，重新编写中」。
+    /// </summary>
+    public bool Rejected { get; set; }
 
     /// <summary>
     /// 流程节点 1..7，8 = 已归档，见 <see cref="Utilities.RemoteNode"/>。
@@ -107,10 +116,16 @@ public sealed class RemoteLxListDto
 /// <summary>立项单列表查询条件。</summary>
 public sealed class RemoteLxQueryDto
 {
-    /// <summary>过滤字段：Customer / DemandPerson / CustomerPartCode / MotorModelSpec / Description / Status。</summary>
+    /// <summary>过滤字段：Customer / DemandPerson / CustomerPartCode / ProjectNo / MotorModelSpec / Description / OwnerEmpNo。</summary>
     public string FilterColumn { get; set; } = RemoteLxFilterColumns.Customer;
 
     public string? Keyword { get; set; }
+
+    /// <summary>
+    /// 多条件筛选（每个条件内部是「字段包含关键字」，条件之间 AND）。
+    /// 有值时优先使用；为空时回退到 <see cref="FilterColumn"/> + <see cref="Keyword"/> 的单条件口径。
+    /// </summary>
+    public List<ListFilterCondition>? Filters { get; set; }
 }
 
 /// <summary>列表「条件」下拉的可用字段，与 <see cref="RemoteLxQueryDto.FilterColumn"/> 一一对应。</summary>
@@ -119,18 +134,20 @@ public static class RemoteLxFilterColumns
     public const string Customer = "Customer";
     public const string DemandPerson = "DemandPerson";
     public const string CustomerPartCode = "CustomerPartCode";
+    public const string ProjectNo = "ProjectNo";
     public const string MotorModelSpec = "MotorModelSpec";
     public const string Description = "Description";
-    public const string Status = "Status";
+    public const string OwnerEmpNo = "OwnerEmpNo";
 
     public static readonly IReadOnlyList<(string Value, string Label)> All =
     [
         (Customer, "客户"),
         (DemandPerson, "需求人"),
         (CustomerPartCode, "客户产品编号"),
+        (ProjectNo, "项目编号"),
         (MotorModelSpec, "产品型号"),
         (Description, "品名"),
-        (Status, "状态")
+        (OwnerEmpNo, "负责人工号")
     ];
 
     public static bool IsValid(string? value)

@@ -20,7 +20,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">型号 Model No.</td>
+            <td colspan="2" class="msheet-label">型号 Model No.<span class="msheet-req">*</span></td>
 
             <td colspan="3"><input class="msheet-input" placeholder="遥控器型号" value="@G(RemoteDocKeys.ModelNo)" @onchange='e => S(RemoteDocKeys.ModelNo, e)'/></td>
 
@@ -28,7 +28,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">遥控器尺寸 Remote Size</td>
+            <td colspan="2" class="msheet-label">遥控器尺寸 Remote Size<span class="msheet-req">*</span></td>
 
             <td colspan="3"><input class="msheet-input" placeholder="长 x 宽 x 高 (mm)" value="@G(RemoteDocKeys.RemoteSize)" @onchange='e => S(RemoteDocKeys.RemoteSize, e)'/></td>
 
@@ -36,7 +36,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">支架尺寸 Bracket Size</td>
+            <td colspan="2" class="msheet-label">支架尺寸 Bracket Size<span class="msheet-req">*</span></td>
 
             <td colspan="3"><input class="msheet-input" placeholder="支架尺寸 (mm)" value="@G(RemoteDocKeys.BracketSize)" @onchange='e => S(RemoteDocKeys.BracketSize, e)'/></td>
 
@@ -44,7 +44,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">遥控器重量 Remote Weight</td>
+            <td colspan="2" class="msheet-label">遥控器重量 Remote Weight<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -62,7 +62,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">遥控器颜色 Remote Color</td>
+            <td colspan="2" class="msheet-label">遥控器颜色 Remote Color<span class="msheet-req">*</span></td>
 
             <td colspan="3"><input class="msheet-input" placeholder="颜色" value="@G(RemoteDocKeys.RemoteColor)" @onchange='e => S(RemoteDocKeys.RemoteColor, e)'/></td>
 
@@ -70,7 +70,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">电池型号 Battery Type</td>
+            <td colspan="2" class="msheet-label">电池型号 Battery Type<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -98,7 +98,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">充电口要求 Charging port for chargable remote（充电电池时）</td>
+            <td colspan="2" class="msheet-label">充电口要求 Charging port for chargable remote（充电电池时）<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -126,7 +126,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">电池续航时间 Battery Service Life</td>
+            <td colspan="2" class="msheet-label">电池续航时间 Battery Service Life<span class="msheet-req">*</span></td>
 
             <td colspan="3"><input class="msheet-input" placeholder="如 12 个月" value="@G(RemoteDocKeys.BatteryEndurance)" @onchange='e => S(RemoteDocKeys.BatteryEndurance, e)'/></td>
 
@@ -134,7 +134,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">发射功率 Transmit Power</td>
+            <td colspan="2" class="msheet-label">发射功率 Transmit Power<span class="msheet-req">*</span></td>
 
             <td colspan="3"><input class="msheet-input" placeholder="发射功率" value="@G(RemoteDocKeys.TransmitPower)" @onchange='e => S(RemoteDocKeys.TransmitPower, e)'/></td>
 
@@ -142,7 +142,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">遥控技术 Radio Mode</td>
+            <td colspan="2" class="msheet-label">遥控技术 Radio Mode<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -166,7 +166,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">遥控频率 Radio Frequency</td>
+            <td colspan="2" class="msheet-label">遥控频率 Radio Frequency<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -194,7 +194,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">遥控技术 Radio Mode</td>
+            <td colspan="2" class="msheet-label">遥控技术 Radio Mode<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -214,7 +214,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">遥控协议 Protocol</td>
+            <td colspan="2" class="msheet-label">遥控协议 Protocol<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -242,7 +242,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">通道数量 Channel Quantity</td>
+            <td colspan="2" class="msheet-label">通道数量 Channel Quantity<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -264,7 +264,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">传输距离 Transmit Distance</td>
+            <td colspan="2" class="msheet-label">传输距离 Transmit Distance<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -290,7 +290,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">产品应用场合 Application Occasions</td>
+            <td colspan="2" class="msheet-label">产品应用场合 Application Occasions<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -314,7 +314,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">丝印或镭雕图纸 Surface printing drawing</td>
+            <td colspan="2" class="msheet-label">丝印或镭雕图纸 Surface printing drawing<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -334,7 +334,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">认证要求 Certification Requirements</td>
+            <td colspan="2" class="msheet-label">认证要求 Certification Requirements<span class="msheet-req">*</span></td>
 
             <td colspan="3">
 
@@ -358,7 +358,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">质保期限 Warranty Period</td>
+            <td colspan="2" class="msheet-label">质保期限 Warranty Period<span class="msheet-req">*</span></td>
 
             <td colspan="3"><input class="msheet-input" placeholder="如 12 个月" value="@G(RemoteDocKeys.Warranty)" @onchange='e => S(RemoteDocKeys.Warranty, e)'/></td>
 
@@ -366,7 +366,7 @@
 
         <tr>
 
-            <td colspan="2" class="msheet-label">产品特殊功能 Special function</td>
+            <td colspan="2" class="msheet-label">产品特殊功能 Special function<span class="msheet-req">*</span></td>
 
             <td colspan="3"><textarea class="msheet-input" placeholder="特殊功能说明" value="@G(RemoteDocKeys.SpecialFunction)" @onchange='e => S(RemoteDocKeys.SpecialFunction, e)'></textarea></td>
 
@@ -374,7 +374,7 @@
 
 
         <tr>
-            <td colspan="2" class="msheet-label">客户特殊要求OtherRequirement</td>
+            <td colspan="2" class="msheet-label">客户特殊要求OtherRequirement<span class="msheet-req">*</span></td>
             <td colspan="3"><textarea class="msheet-input" value="@G(RemoteDocKeys.OtherRequirement)" @onchange='e => S(RemoteDocKeys.OtherRequirement, e)'></textarea></td>
         </tr>
 
@@ -384,7 +384,7 @@
             <td colspan="3" class="msheet-subsec msheet-center">参数说明 Parameter Description</td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">使用环境Application</td>
+            <td colspan="2" class="msheet-label">使用环境Application<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in UsageEnvs)
@@ -398,7 +398,7 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">IP等级IP Degree</td>
+            <td colspan="2" class="msheet-label">IP等级IP Degree<span class="msheet-req">*</span></td>
             <td colspan="3">
                 <div class="msheet-chk">
                     @foreach (var o in IpLevels)
@@ -412,14 +412,14 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">工作温度 Working Temperature</td>
+            <td colspan="2" class="msheet-label">工作温度 Working Temperature<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" placeholder="如 -10℃ ~ +55℃" value="@G(RemoteDocKeys.WorkingTemp)" @onchange='e => S(RemoteDocKeys.WorkingTemp, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">静电防护等级 ESD Protection Level</td>
+            <td colspan="2" class="msheet-label">静电防护等级 ESD Protection Level<span class="msheet-req">*</span></td>
             <td colspan="3"><input class="msheet-input" value="@G(RemoteDocKeys.Esd)" @onchange='e => S(RemoteDocKeys.Esd, e)'/></td>
         </tr>
-        <tr><td colspan="5" class="msheet-sec">三、选配配件 Optional Accessories</td></tr>
+        <tr><td colspan="5" class="msheet-sec">三、选配配件 Optional Accessories<span class="msheet-opt">选填 Optional</span></td></tr>
         <tr>
             <td class="msheet-subsec msheet-center">序号 No.</td>
             <td class="msheet-subsec msheet-center">零件 Component</td>
@@ -475,7 +475,7 @@
 
         <tr><td colspan="5" class="msheet-sec">四、产品尺寸图 Product Dimension Drawing</td></tr>
         <tr>
-            <td colspan="5" class="msheet-label">外形尺寸图 Overall Dimension Drawing</td>
+            <td colspan="5" class="msheet-label">外形尺寸图 Overall Dimension Drawing<span class="msheet-req">*</span></td>
         </tr>
         @{
             var overall = G(RemoteDocKeys.OverallDrawing);
@@ -506,7 +506,7 @@
             }
         </td></tr>
         <tr>
-            <td colspan="5" class="msheet-label">电控系统图Electrical Control System Diagram</td>
+            <td colspan="5" class="msheet-label">电控系统图Electrical Control System Diagram<span class="msheet-req">*</span></td>
         </tr>
         @{
             var control = G(RemoteDocKeys.ControlDiagram);
@@ -537,7 +537,7 @@
             }
         </td></tr>
 
-        <tr><td colspan="5" class="msheet-sec">五、产品附件 Production Accessories</td></tr>
+        <tr><td colspan="5" class="msheet-sec">五、产品附件 Production Accessories<span class="msheet-opt">选填 Optional</span></td></tr>
         <tr>
             <td class="msheet-subsec msheet-center">序号 No.</td>
             <td class="msheet-subsec msheet-center">零件 Component</td>
@@ -582,7 +582,7 @@
             </tr>
         }
 
-        <tr><td colspan="5" class="msheet-sec">六、包装 Package</td></tr>
+        <tr><td colspan="5" class="msheet-sec">六、包装 Package<span class="msheet-req">* 每行尺寸 / 材质 / 内含数量必填</span></td></tr>
         <tr>
             <td class="msheet-subsec msheet-center">项目 Item</td>
             <td class="msheet-subsec msheet-center">示意图 Drawing</td>
@@ -625,7 +625,7 @@
             </tr>
         }
 
-        <tr><td colspan="5" class="msheet-sec">七、产品操作说明 Product Operating Instructions</td></tr>
+        <tr><td colspan="5" class="msheet-sec">七、产品操作说明 Product Operating Instructions<span class="msheet-opt">选填 Optional</span></td></tr>
         @foreach (var item in OpRows)
         {
             if (item.Section)
@@ -643,6 +643,17 @@
                 </tr>
             }
         }
+        @if (ShowOtherSection)
+        {
+            <tr><td colspan="5" class="msheet-sec">⑦ 其他 Other<span class="msheet-opt">选填 Optional</span></td></tr>
+            <tr>
+                <td colspan="2" class="msheet-label">自定义功能Customizable functions<span class="msheet-opt">选填 Optional</span></td>
+                <td colspan="3">
+                    <textarea class="msheet-input" value="@G(RemoteDocKeys.CustomizableFunctions)"
+                              @onchange='e => S(RemoteDocKeys.CustomizableFunctions, e)'></textarea>
+                </td>
+            </tr>
+        }
         </tbody>
     </table>
 </div>
@@ -652,6 +663,9 @@
 
     /// <summary>是否可编辑：只读页不渲染上传/删除按钮，没图的位置直接留空。</summary>
     [Parameter] public bool Editable { get; set; } = true;
+
+    /// <summary>规格书（非承认书）才显示末尾「其他 Other / 自定义功能」一节。</summary>
+    [Parameter] public bool ShowOtherSection { get; set; }
 
     private string? G(string key) => Extra.Fields.TryGetValue(key, out var v) ? v : null;
 

@@ -26,6 +26,12 @@ public class ProjectModel
     public string? Customer { get; set; }
     public string? CustomerPartCode { get; set; }
 
+    /// <summary>
+    /// 项目编号：由销售经理在项目上手工填写，跨版本不变。
+    /// 不在立项单上重复存，列表与单据页都从项目主表读。
+    /// </summary>
+    public string? ProjectNo { get; set; }
+
     /// <summary>产品型号（沿用立项单的列名 MotorModelSpec）。</summary>
     public string? MotorModelSpec { get; set; }
 

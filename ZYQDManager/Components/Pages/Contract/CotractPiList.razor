@@ -10,71 +10,96 @@
 
 <div class="cotract-pi-page">
     <MudPaper Class="pa-3" Outlined="true">
-        <div class="cpi-toolbar-grid">
-            <div class="cpi-toolbar-left">
-                <MudSelect T="string"
-                           Value="_documentType"
-                           ValueChanged="OnDocumentTypeChanged"
-                           Label="单据类型"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Class="@($"cpi-doc-type-select cpi-doc-type-{DocKindCss(_documentType)}")">
-                    @foreach (var kind in DocumentKinds)
-                    {
-                        <MudSelectItem Value="@kind">
-                            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="@($"cpi-doc-type-item cpi-doc-type-{DocKindCss(kind)}")">
-                                <MudIcon Icon="@DocKindIcon(kind)" Size="Size.Small"/>
-                                <span>@kind</span>
-                            </MudStack>
-                        </MudSelectItem>
-                    }
-                </MudSelect>
-                <MudSelect T="string"
-                           Value="_filterColumn"
-                           ValueChanged="OnFilterColumnChanged"
-                           Label="条件"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Class="cpi-filter-select-wide">
-                    @foreach (var field in CotractPiFilterFields.All)
-                    {
-                        <MudSelectItem Value="@field.Label">@field.Label</MudSelectItem>
-                    }
-                </MudSelect>
-                @if (IsDateFilter)
+        <div class="cpi-toolbar">
+            <MudSelect T="string"
+                       Value="_documentType"
+                       ValueChanged="OnDocumentTypeChanged"
+                       Label="单据类型"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Class="@($"cpi-doc-type-select cpi-doc-type-{DocKindCss(_documentType)}")">
+                @foreach (var kind in DocumentKinds)
                 {
-                    <MudDatePicker @bind-Date="_dateStart"
-                                   Label="开始"
-                                   DateFormat="yyyy-MM-dd"
-                                   Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
-                                   Variant="Variant.Outlined"
-                                   Margin="Margin.Dense"
-                                   Editable="true"
-                                   Clearable="true"
-                                   Class="cpi-filter-date"/>
-                    <MudDatePicker @bind-Date="_dateEnd"
-                                   Label="结束"
-                                   DateFormat="yyyy-MM-dd"
-                                   Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
-                                   Variant="Variant.Outlined"
-                                   Margin="Margin.Dense"
-                                   Editable="true"
-                                   Clearable="true"
-                                   Class="cpi-filter-date"/>
+                    <MudSelectItem Value="@kind">
+                        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="@($"cpi-doc-type-item cpi-doc-type-{DocKindCss(kind)}")">
+                            <MudIcon Icon="@DocKindIcon(kind)" Size="Size.Small"/>
+                            <span>@kind</span>
+                        </MudStack>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+            @* 加号放进条件下拉：选中哪个字段，就追加一个以该字段名为 label 的筛选框 *@
+            <MudSelect T="string"
+                       @key="_conditionAddTick"
+                       Value="_pendingColumn"
+                       ValueChanged="OnAddCondition"
+                       Label="＋ 添加条件"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Class="cpi-filter-select">
+                @foreach (var field in CotractPiFilterFields.All)
+                {
+                    <MudSelectItem Value="@field.Label" Disabled="@IsColumnUsed(field.Label)">@field.Label</MudSelectItem>
+                }
+            </MudSelect>
+            @foreach (var cond in _conditions)
+            {
+                if (CotractPiFilterFields.IsDateFilter(cond.Column))
+                {
+                    <div class="cpi-filter-date-group" @key="cond">
+                        <MudDatePicker @bind-Date="cond.DateStart"
+                                       Label="@($"{cond.Column}起")"
+                                       DateFormat="yyyy-MM-dd"
+                                       TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                       Culture="@ChineseMudLocalizer.DateCulture"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Editable="true"
+                                       Clearable="true"
+                                       Class="cpi-filter-date"/>
+                        <MudDatePicker @bind-Date="cond.DateEnd"
+                                       Label="@($"{cond.Column}止")"
+                                       DateFormat="yyyy-MM-dd"
+                                       TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                       Culture="@ChineseMudLocalizer.DateCulture"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Editable="true"
+                                       Clearable="true"
+                                       Class="cpi-filter-date"/>
+                        @if (_conditions.Count > 1)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                           Size="Size.Small"
+                                           Class="cpi-filter-op"
+                                           OnClick="() => RemoveCondition(cond)"
+                                           Disabled="_busy"/>
+                        }
+                    </div>
                 }
                 else
                 {
-                    <MudTextField @bind-Value="_keyword"
-                                  Label="内容"
-                                  Placeholder="输入查询内容"
+                    <MudTextField @bind-Value="cond.Keyword"
+                                  @key="cond"
+                                  Label="@cond.Column"
+                                  Placeholder="查询内容"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Immediate="true"
                                   Class="cpi-filter-input"
-                                  OnKeyUp="OnKeyUp"/>
+                                  OnKeyUp="OnKeyUp"
+                                  Adornment="@(_conditions.Count > 1 ? Adornment.End : Adornment.None)"
+                                  AdornmentIcon="@Icons.Material.Filled.Close"
+                                  OnAdornmentClick="() => RemoveCondition(cond)"/>
                 }
+            }
+            <div class="cpi-filter-buttons">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="SearchAsync" Disabled="_busy">搜索</MudButton>
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearAsync" Disabled="_busy">清空</MudButton>
+            </div>
+            @* 弹性间隔：同排有筛选控件时把操作区推到右侧；操作区独占一行时自然靠左 *@
+            <div class="cpi-toolbar-spacer"></div>
+            <div class="cpi-actions">
                 @if (IsCustomerPi)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="/contract-pi/new" Target="_blank">新建</MudButton>
@@ -84,8 +109,6 @@
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                                OnClick="GoCustomerPiForCreateAsync">新建</MudButton>
                 }
-            </div>
-            <div class="cpi-toolbar-right">
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Deselect" OnClick="ClearSelection" Disabled="_selected.Count == 0 || IsPackingList">取消选择</MudButton>
                 <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteSelectedAsync" Disabled="_selected.Count == 0 || _busy || IsPackingList">删除</MudButton>
             </div>
@@ -192,6 +215,14 @@
                                        Target="_blank">编辑</MudButton>
                             @if (IsCustomerPi)
                             {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Info"
+                                           StartIcon="@Icons.Material.Filled.ContentCopy"
+                                           Class="cpi-ops-btn"
+                                           Disabled="_busy"
+                                           OnClick="@(() => CopyAsync(context))">复制</MudButton>
+                            }
+                            @if (IsCustomerPi)
+                            {
                                 <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Secondary"
                                            StartIcon="@Icons.Material.Filled.AutoAwesome"
                                            Class="cpi-ops-btn"
@@ -237,45 +268,56 @@
         gap: 12px;
     }
 
-    .cpi-toolbar-grid {
-        display: grid;
-        grid-template-columns: 7fr 5fr;
-        gap: 8px;
+    /* 工具栏：所有控件一条流排下来；操作按钮组靠右，放不下时整组换到下一行 */
+    .cpi-toolbar {
+        display: flex;
+        flex-wrap: wrap;
         align-items: center;
+        gap: 8px;
         width: 100%;
         min-width: 0;
     }
-    .cpi-toolbar-left,
-    .cpi-toolbar-right {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-        min-width: 0;
-    }
-    .cpi-toolbar-left {
-        justify-content: flex-start;
-    }
-    .cpi-toolbar-right {
-        justify-content: flex-end;
-    }
-    .cpi-toolbar-left > *,
-    .cpi-toolbar-right > * {
+    .cpi-toolbar > * {
         flex: 0 0 auto;
     }
-    .cpi-filter-select { width: 160px; }
-    .cpi-filter-select-wide { width: 140px; }
+    /* 弹性间隔：本行有筛选控件时撑开，把操作区推到最右；操作区独占一行时不撑开，靠左 */
+    .cpi-toolbar .cpi-toolbar-spacer { flex: 1 1 0; min-width: 0; }
+    .cpi-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .cpi-actions > * {
+        flex: 0 0 auto;
+    }
+    .cpi-filter-select, .cpi-filter-input, .cpi-filter-date {
+        width: 180px;
+        min-width: 180px;
+    }
+    /* 查询/清空为一整组，整组换行不拆开 */
+    .cpi-filter-buttons {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        width: 180px;
+        min-width: 180px;
+        flex: 0 0 180px;
+    }
+    .cpi-filter-buttons > * { flex: 1 1 0; min-width: 0; }
     .cpi-doc-type-select { width: 160px; }
-    .cpi-filter-input { width: 200px; }
-    .cpi-filter-input .mud-input-control {
+    .cpi-filter-input .mud-input-control,
+    .cpi-filter-select .mud-input-control {
         width: 100%;
         margin-top: 0 !important;
     }
-    .cpi-filter-date { width: 140px; }
-    @@media (max-width: 960px) {
-        .cpi-toolbar-grid { grid-template-columns: 1fr; }
-        .cpi-toolbar-right { justify-content: flex-start; }
+    /* 日期类条件：起止两个日期框 + 删除按钮成组，放不下时整体换行 */
+    .cpi-filter-date-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
     }
+    .cpi-filter-op { margin: 0; }
     .cpi-doc-type-select .mud-input-slot,
     .cpi-doc-type-select input.mud-select-input {
         font-weight: 600;
@@ -551,11 +593,24 @@
     private bool _busy;
     private string _documentType = "客户PI";
     private string? _appliedTypeQuery;
-    private string _filterColumn = "客户编号";
-    private string? _keyword;
-    private DateTime? _dateStart;
-    private DateTime? _dateEnd;
-    private bool IsDateFilter => CotractPiFilterFields.IsDateFilter(_filterColumn);
+
+    /// <summary>多条件筛选：默认给一条「客户编号」。</summary>
+    private List<FilterRow> _conditions = [new FilterRow()];
+
+    /// <summary>「＋ 添加条件」下拉的选中值，始终为 null，选完即清空。</summary>
+    private string? _pendingColumn;
+
+    /// <summary>每加一条条件就 +1，用作下拉的 @key，强制它重建回占位状态。</summary>
+    private int _conditionAddTick;
+
+    /// <summary>界面上的一行筛选条件：文本类用 Keyword，日期类用 DateStart/DateEnd。</summary>
+    private sealed class FilterRow
+    {
+        public string Column { get; set; } = "客户编号";
+        public string? Keyword { get; set; }
+        public DateTime? DateStart { get; set; }
+        public DateTime? DateEnd { get; set; }
+    }
     private List<ZyqdCotractPiModel> _rows = new();
     private HashSet<ZyqdCotractPiModel> _selected = new();
     private int _skip;
@@ -659,7 +714,7 @@
     {
         if (firstRender && !_ready)
         {
-            RestoreFromReturn();
+            await RestoreFromReturn();
             _ready = true;
             StateHasChanged();
             return;
@@ -682,19 +737,37 @@
         await ReloadTableAsync(resetPage: true);
     }
 
-    private void RestoreFromReturn()
+    private async Task RestoreFromReturn()
     {
-        var snap = ListUiStateStore.Take(LastListReturn, ListUiStateStore.Keys.CotractPi);
+        var snap = await ListUiStateStore.TakeOrDefaultAsync(LastListReturn, ListUiStateStore.Keys.CotractPi);
         if (snap is null) return;
         _rowsPerPage = snap.PageSize > 0 ? snap.PageSize : 20;
-        // Extra 存单据类型；仅同类型时恢复筛选与页码
-        if (!string.Equals(snap.Extra, _documentType, StringComparison.Ordinal))
+
+        // Extra = 单据类型 \u001d 多条件串；仅同单据类型时恢复筛选与页码
+        var parts = (snap.Extra ?? "").Split('\u001d');
+        if (!string.Equals(parts[0], _documentType, StringComparison.Ordinal))
             return;
-        if (!string.IsNullOrWhiteSpace(snap.FilterColumn))
-            _filterColumn = snap.FilterColumn!;
-        _keyword = snap.Keyword;
-        _dateStart = snap.DateStart;
-        _dateEnd = snap.DateEnd;
+
+        var restored = ParseConditions(parts.Length > 1 ? parts[1] : null);
+        if (restored.Count > 0)
+        {
+            _conditions = restored;
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.Keyword))
+        {
+            // 兼容老快照：单条件 FilterColumn + Keyword + 日期
+            _conditions =
+            [
+                new FilterRow
+                {
+                    Column = string.IsNullOrWhiteSpace(snap.FilterColumn) ? "客户编号" : snap.FilterColumn!,
+                    Keyword = snap.Keyword,
+                    DateStart = snap.DateStart,
+                    DateEnd = snap.DateEnd
+                }
+            ];
+        }
+
         _currentPage = snap.Page < 0 ? 0 : snap.Page;
     }
 
@@ -703,12 +776,59 @@
         {
             Page = page < 0 ? 0 : page,
             PageSize = pageSize > 0 ? pageSize : 20,
-            FilterColumn = _filterColumn,
-            Keyword = _keyword,
-            DateStart = _dateStart,
-            DateEnd = _dateEnd,
-            Extra = _documentType,
+            FilterColumn = _conditions.Count > 0 ? _conditions[0].Column : "客户编号",
+            Keyword = _conditions.Count > 0 ? _conditions[0].Keyword : null,
+            DateStart = _conditions.Count > 0 ? _conditions[0].DateStart : null,
+            DateEnd = _conditions.Count > 0 ? _conditions[0].DateEnd : null,
+            Extra = _documentType + '\u001d' + (SerializeConditions(_conditions) ?? ""),
         });
+
+    /// <summary>条件压成字符串：条件之间 \u001e，字段/内容/起/止之间 \u001f。</summary>
+    private static string? SerializeConditions(List<FilterRow> rows)
+    {
+        var parts = rows
+            .Select(r => string.Join('\u001f',
+                r.Column,
+                r.Keyword?.Trim() ?? "",
+                r.DateStart?.ToString("yyyy-MM-dd") ?? "",
+                r.DateEnd?.ToString("yyyy-MM-dd") ?? ""))
+            .ToList();
+        return parts.Count == 0 ? null : string.Join('\u001e', parts);
+    }
+
+    private static List<FilterRow> ParseConditions(string? text)
+    {
+        var list = new List<FilterRow>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+
+        foreach (var part in text.Split('\u001e'))
+        {
+            var kv = part.Split('\u001f');
+            if (kv.Length < 1) continue;
+            list.Add(new FilterRow
+            {
+                Column = string.IsNullOrWhiteSpace(kv[0]) ? "客户编号" : kv[0],
+                Keyword = kv.Length > 1 ? kv[1] : "",
+                DateStart = kv.Length > 2 && DateTime.TryParse(kv[2], out var ds) ? ds : null,
+                DateEnd = kv.Length > 3 && DateTime.TryParse(kv[3], out var de) ? de : null
+            });
+        }
+
+        return list;
+    }
+
+    /// <summary>界面条件转查询 DTO：文本要有内容、日期要有起止，空条件忽略。</summary>
+    private List<ListFilterCondition> ActiveFilters()
+        => _conditions
+            .Where(c => !string.IsNullOrWhiteSpace(c.Keyword) || c.DateStart is not null || c.DateEnd is not null)
+            .Select(c => new ListFilterCondition
+            {
+                Column = c.Column,
+                Keyword = (c.Keyword ?? "").Trim(),
+                DateStart = c.DateStart,
+                DateEnd = c.DateEnd
+            })
+            .ToList();
 
     private void GoCustomerPiForCreateAsync()
     {
@@ -750,22 +870,41 @@
 
     private async Task ClearAsync()
     {
-        _filterColumn = "客户编号";
-        _keyword = null;
-        _dateStart = null;
-        _dateEnd = null;
+        // 只清条件值，保留已添加的条件框
+        foreach (var cond in _conditions)
+        {
+            cond.Keyword = null;
+            cond.DateStart = null;
+            cond.DateEnd = null;
+        }
         await SearchAsync();
     }
 
-    private void OnFilterColumnChanged(string value)
+    /// <summary>下拉选中一个字段 = 追加一行筛选框，输入框 label 就是字段名。</summary>
+    private void OnAddCondition(string? column)
     {
-        var wasDate = IsDateFilter;
-        _filterColumn = value ?? "客户编号";
-        if (IsDateFilter)
-            _keyword = null;
-        else if (wasDate)
-            _dateStart = _dateEnd = null;
+        _pendingColumn = null;
+        _conditionAddTick++;
+
+        if (string.IsNullOrWhiteSpace(column)) return;
+        if (IsColumnUsed(column)) return;
+
+        _conditions.Add(new FilterRow { Column = column });
+        // 增删条件后立即记住布局，不必等点查询
+        PersistAsync(_currentPage, _rowsPerPage);
     }
+
+    /// <summary>删掉指定条件；只剩一条时不允许删。</summary>
+    private void RemoveCondition(FilterRow row)
+    {
+        if (_conditions.Count <= 1) return;
+        _conditions.Remove(row);
+        // 增删条件后立即记住布局，不必等点查询
+        PersistAsync(_currentPage, _rowsPerPage);
+    }
+
+    private bool IsColumnUsed(string column)
+        => _conditions.Any(c => string.Equals(c.Column, column, StringComparison.Ordinal));
 
     private async Task SearchAsync()
     {
@@ -826,7 +965,7 @@
 
     private async Task OpenGenerateAsync(ZyqdCotractPiModel row)
     {
-        var targets = GenerateTargets(row);
+        var targets = CotractPiTypes.OrderSourceDocsByCreated(GenerateTargets(row));
         if (targets.Count == 0)
         {
             Notify.Show("单据缺少编号，无法生成", Severity.Warning);
@@ -992,6 +1131,41 @@
         }
     }
 
+    private async Task CopyAsync(ZyqdCotractPiModel row)
+    {
+        if (IsPackingList) return;
+        var who = string.IsNullOrWhiteSpace(row.INVOICE_NO) ? (row.ClientNo ?? "该单据") : row.INVOICE_NO;
+        var ok = await DialogService.ShowMessageBoxAsync(
+            "确认复制",
+            $"确定复制 {who} 这张{_documentType}吗？将生成一张内容相同、发票号按新建规则生成的新单据。",
+            yesText: "复制",
+            cancelText: "取消");
+        if (ok != true) return;
+
+        _busy = true;
+        try
+        {
+            var empNo = (await Auth.GetStoredAsync())?.EmpNo;
+            var (success, msg, _) = await CotractPi.CopyByGuidAsync(row.DocumentGuid, empNo);
+            if (!success)
+            {
+                Notify.Show(msg ?? "复制失败", Severity.Error);
+                return;
+            }
+
+            Notify.Show("已复制并生成新单据", Severity.Success);
+            await ReloadTableAsync(resetPage: false);
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("复制失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
     private async Task DeleteAsync(ZyqdCotractPiModel row)
     {
         if (IsPackingList) return;
@@ -1038,10 +1212,7 @@
         return new CotractPiQueryDto
         {
             DocumentType = _documentType,
-            FilterColumn = _filterColumn,
-            Keyword = IsDateFilter ? null : _keyword,
-            DateStart = IsDateFilter ? _dateStart : null,
-            DateEnd = IsDateFilter ? _dateEnd : null,
+            Filters = ActiveFilters(),
             ViewAll = viewAll,
             ViewerEmpNo = auth?.EmpNo
         };

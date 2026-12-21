@@ -60,6 +60,34 @@ public class CustomsAndPackingService
         return (headers, total);
     }
 
+    /// <summary>
+    /// OA 下发成功后，按 Guid 把 OA 流程编号写到该单所有行（var9 空闲，借用存编号），
+    /// 列表据此把按钮切换成流程编号展示。
+    /// </summary>
+    public async Task<(bool Ok, string? Message)> SetOaLcbhAsync(
+        string? guid, string? lcbh, string? empNo = null, CancellationToken ct = default)
+    {
+        guid = (guid ?? "").Trim();
+        if (guid.Length == 0) return (false, "单据编号为空");
+
+        var rows = await _db.CustomsAndPackings
+            .Where(x => x.DocumentGuid == guid && x.deleteSigh != "X")
+            .ToListAsync(ct);
+        if (rows.Count == 0) return (false, "记录不存在或已删除");
+
+        var now = DateTime.Now;
+        var person = (empNo ?? "").Trim();
+        foreach (var row in rows)
+        {
+            row.var9 = (lcbh ?? "").Trim();
+            row.UpdateTime = now;
+            if (person.Length > 0)
+                row.UpdatePerson = person;
+        }
+        await _db.SaveChangesAsync(ct);
+        return (true, null);
+    }
+
     public async Task<(bool Ok, string? Message)> DeleteByGuidAsync(
         string? guid, string? empNo = null, CancellationToken ct = default)
     {
@@ -135,6 +163,64 @@ public class CustomsAndPackingService
         if (piRows.Count == 0)
             return [];
 
+        static string SourceValue(string? lineValue, string? documentValue)
+        {
+            var line = (lineValue ?? "").Trim();
+            if (line.Length > 0) return line;
+            var doc = (documentValue ?? "").Trim();
+            if (doc.Length == 0 || doc.Contains(',')) return "";
+            return doc;
+        }
+
+        static string SourceKey(string first, string second) => first + "\u001f" + second;
+
+        var sourceGuids = piRows
+            .Select(x => SourceValue(x.var16, x.var14))
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var sourceInvoices = piRows
+            .Select(x => SourceValue(x.var15, x.var13))
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var sourcePoByGuid = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var sourcePoByInvoice = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var sourcePoByGuidMaterial = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var sourcePoByInvoiceMaterial = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (sourceGuids.Count > 0 || sourceInvoices.Count > 0)
+        {
+            var sourceRows = await _db.CotractPis.AsNoTracking()
+                .Where(x => (x.deleteSigh == null || x.deleteSigh != "X")
+                    && ((x.DocumentGuid != null && sourceGuids.Contains(x.DocumentGuid))
+                        || (x.INVOICE_NO != null && sourceInvoices.Contains(x.INVOICE_NO))))
+                .Select(x => new { x.DocumentGuid, x.INVOICE_NO, x.materialNo, x.BILL_TO_PO_REF })
+                .ToListAsync(ct);
+
+            foreach (var src in sourceRows)
+            {
+                var guid = (src.DocumentGuid ?? "").Trim();
+                var invoice = (src.INVOICE_NO ?? "").Trim();
+                var material = (src.materialNo ?? "").Trim();
+
+                if (guid.Length > 0)
+                {
+                    if (material.Length > 0)
+                        sourcePoByGuidMaterial[SourceKey(guid, material)] = src.BILL_TO_PO_REF;
+                    if (!sourcePoByGuid.ContainsKey(guid) || string.IsNullOrWhiteSpace(sourcePoByGuid[guid]))
+                        sourcePoByGuid[guid] = src.BILL_TO_PO_REF;
+                }
+                if (invoice.Length > 0)
+                {
+                    if (material.Length > 0)
+                        sourcePoByInvoiceMaterial[SourceKey(invoice, material)] = src.BILL_TO_PO_REF;
+                    if (!sourcePoByInvoice.ContainsKey(invoice) || string.IsNullOrWhiteSpace(sourcePoByInvoice[invoice]))
+                        sourcePoByInvoice[invoice] = src.BILL_TO_PO_REF;
+                }
+            }
+        }
+
         var packingGuid = Guid.NewGuid().ToString("N");
         var now = DateTime.Now;
         var list = new List<ZyqdCustomsAndPackingModel>(piRows.Count);
@@ -174,6 +260,8 @@ public class CustomsAndPackingService
                 var6 = "报关PI",
                 var7 = "原始行",
                 UNIT = item.unit.ToString("0.##"),
+                packing_unit = "箱",
+                sample_type = "",
                 deleteSigh = "N"
             };
 
@@ -217,9 +305,32 @@ public class CustomsAndPackingService
                 }
             }
 
-            var piPo = (item.BILL_TO_PO_REF ?? "").Trim();
-            if (piPo.Length > 0)
-                model.Client_poNo = piPo;
+            // Client_poNo 取本行来源客户 PI 的 PO。报关 PI 头部 BILL_TO_PO_REF 在多张
+            // 客户 PI 合并时是组合 PO，不能按行使用；找不到来源时才保留 bas 兜底。
+            var sourceGuid = SourceValue(item.var16, item.var14);
+            var sourceInvoice = SourceValue(item.var15, item.var13);
+            var sourceMaterial = (item.materialNo ?? "").Trim();
+            string? sourcePo = null;
+            var hasSource = false;
+
+            if (sourceGuid.Length > 0)
+            {
+                if (sourceMaterial.Length > 0
+                    && sourcePoByGuidMaterial.TryGetValue(SourceKey(sourceGuid, sourceMaterial), out sourcePo))
+                    hasSource = true;
+                else if (sourcePoByGuid.TryGetValue(sourceGuid, out sourcePo))
+                    hasSource = true;
+            }
+            if (!hasSource && sourceInvoice.Length > 0)
+            {
+                if (sourceMaterial.Length > 0
+                    && sourcePoByInvoiceMaterial.TryGetValue(SourceKey(sourceInvoice, sourceMaterial), out sourcePo))
+                    hasSource = true;
+                else if (sourcePoByInvoice.TryGetValue(sourceInvoice, out sourcePo))
+                    hasSource = true;
+            }
+            if (hasSource)
+                model.Client_poNo = string.IsNullOrWhiteSpace(sourcePo) ? null : sourcePo.Trim();
 
             if (string.IsNullOrWhiteSpace(model.packing_list_type))
                 model.packing_list_type = "总箱单";
@@ -329,7 +440,7 @@ public class CustomsAndPackingService
                 Pallet_code = line.Pallet_code,
                 emit = line.emit,
                 packing_unit = line.packing_unit,
-                sample_type = line.sample_type,
+                sample_type = NormalizeSampleType(line.sample_type),
                 SAP_order_NO = line.SAP_order_NO,
                 Client_poNo = line.Client_poNo,
                 PI_Material_Name = line.PI_Material_Name,
@@ -385,6 +496,16 @@ public class CustomsAndPackingService
         }
     }
 
+    /// <summary>是否报关PI来源（数量锁定，须回报关PI改数量再重新生成装箱单）。</summary>
+    public static string NormalizeSampleType(string? value)
+    {
+        var v = (value ?? "").Trim();
+        return v == "正常" ? "" : v;
+    }
+
+    public static bool IsFromCustomsPi(ZyqdCustomsAndPackingModel x)
+        => string.Equals((x.var6 ?? "").Trim(), "报关PI", StringComparison.OrdinalIgnoreCase);
+
     public static CustomsAndPackingLineDto ToLineDto(ZyqdCustomsAndPackingModel x, int tempId)
         => new()
         {
@@ -400,6 +521,7 @@ public class CustomsAndPackingService
             UNIT = x.UNIT,
             price = x.price,
             qty = x.qty,
+            QtyLocked = IsFromCustomsPi(x),
             currency_unit = x.currency_unit,
             Packing_method = x.Packing_method,
             Packing_method_unit = x.Packing_method_unit,
@@ -422,7 +544,7 @@ public class CustomsAndPackingService
             Pallet_code = x.Pallet_code,
             emit = x.emit,
             packing_unit = x.packing_unit,
-            sample_type = x.sample_type,
+            sample_type = NormalizeSampleType(x.sample_type),
             SAP_order_NO = x.SAP_order_NO,
             Client_poNo = x.Client_poNo,
             PI_Material_Name = x.PI_Material_Name,
@@ -440,6 +562,46 @@ public class CustomsAndPackingService
             Customer_destination_country = x.Customer_destination_country,
         };
 
+    /// <summary>
+    /// 按 ClientNo + materialNo 批量查基础资料，把匹配到的 CotractBase.Id 填到每行的 BaseId。
+    /// 用于前端点击物料代码跳转到基础资料详情页。
+    /// </summary>
+    public async Task FillBaseIdsAsync(
+        IEnumerable<CustomsAndPackingLineDto> lines,
+        string? clientNo,
+        CancellationToken ct = default)
+    {
+        var list = lines.ToList();
+        if (list.Count == 0) return;
+
+        var cli = CotractPiTypes.NormalizeClientNo(clientNo);
+        var materials = list
+            .Select(x => (x.materialNo ?? "").Trim())
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (cli.Length == 0 || materials.Count == 0) return;
+
+        var baseIds = await _db.CotractBases.AsNoTracking()
+            .Where(b => b.ClientNo == cli
+                && (b.deleteSigh == null || b.deleteSigh != "X")
+                && materials.Contains(b.materialNo!))
+            .Select(b => new { b.materialNo, b.Id })
+            .ToDictionaryAsync(
+                b => (b.materialNo ?? "").Trim(),
+                b => b.Id,
+                StringComparer.OrdinalIgnoreCase,
+                ct);
+
+        foreach (var line in list)
+        {
+            var mat = (line.materialNo ?? "").Trim();
+            if (mat.Length == 0) continue;
+            if (baseIds.TryGetValue(mat, out var id))
+                line.BaseId = id;
+        }
+    }
+
     private static IQueryable<ZyqdCustomsAndPackingModel> ApplyFilter(
         IQueryable<ZyqdCustomsAndPackingModel> q, CustomsAndPackingQueryDto query)
     {
@@ -454,16 +616,31 @@ public class CustomsAndPackingService
                 q = q.Where(_ => false);
         }
 
-        // 创建时间 / 修改时间：按日期区间筛
-        if (string.Equals(query.FilterColumn, "创建时间", StringComparison.Ordinal))
+        // 多条件：逐条 AND 叠加；没有多条件时回退到老的单一条件口径
+        if (query.Filters is { Count: > 0 })
         {
-            if (query.DateStart is { } ds)
+            foreach (var f in query.Filters)
+                q = ApplyOneCondition(q, f.Column, (f.Keyword ?? "").Trim(), f.DateStart, f.DateEnd);
+            return q;
+        }
+
+        return ApplyOneCondition(q, query.FilterColumn, (query.Keyword ?? "").Trim(), query.DateStart, query.DateEnd);
+    }
+
+    /// <summary>单个筛选条件：创建/修改时间按区间，其余按关键字包含。</summary>
+    private static IQueryable<ZyqdCustomsAndPackingModel> ApplyOneCondition(
+        IQueryable<ZyqdCustomsAndPackingModel> q, string? filterColumn, string kw,
+        DateTime? dateStart, DateTime? dateEnd)
+    {
+        if (string.Equals(filterColumn, "创建时间", StringComparison.Ordinal))
+        {
+            if (dateStart is { } ds)
             {
                 var start = ds.Date;
                 q = q.Where(x => x.CreateTime != null && x.CreateTime.Value >= start);
             }
 
-            if (query.DateEnd is { } de)
+            if (dateEnd is { } de)
             {
                 var end = de.Date.AddDays(1);
                 q = q.Where(x => x.CreateTime != null && x.CreateTime.Value < end);
@@ -472,15 +649,15 @@ public class CustomsAndPackingService
             return q;
         }
 
-        if (string.Equals(query.FilterColumn, "修改时间", StringComparison.Ordinal))
+        if (string.Equals(filterColumn, "修改时间", StringComparison.Ordinal))
         {
-            if (query.DateStart is { } ds)
+            if (dateStart is { } ds)
             {
                 var start = ds.Date;
                 q = q.Where(x => x.UpdateTime != null && x.UpdateTime.Value >= start);
             }
 
-            if (query.DateEnd is { } de)
+            if (dateEnd is { } de)
             {
                 var end = de.Date.AddDays(1);
                 q = q.Where(x => x.UpdateTime != null && x.UpdateTime.Value < end);
@@ -489,11 +666,10 @@ public class CustomsAndPackingService
             return q;
         }
 
-        var kw = (query.Keyword ?? "").Trim();
         if (kw.Length == 0)
             return q;
 
-        return (query.FilterColumn ?? "").Trim() switch
+        return (filterColumn ?? "").Trim() switch
         {
             "客户名称" => q.Where(x => x.ClientName != null && x.ClientName.Contains(kw)),
             "PI合同" => q.Where(x => x.PIcotract_code != null && x.PIcotract_code.Contains(kw)),

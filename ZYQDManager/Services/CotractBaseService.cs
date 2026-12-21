@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Xml.Linq;
 using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
 using Microsoft.EntityFrameworkCore;
@@ -145,53 +147,317 @@ public class CotractBaseService
     public Task<ZyqdCotractBaseModel?> GetAsync(int id, CancellationToken ct = default)
         => _db.CotractBases.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
 
-    /// <summary>按客户编号 + 物料号，把合同基础数据里的铭牌类型填到装箱明细（仅展示，不落装箱单表）。</summary>
-    public async Task ApplyNameplateTypesAsync(
-        string? clientNo, IList<CustomsAndPackingLineDto> lines, CancellationToken ct = default)
-    {
-        clientNo = CotractPiTypes.NormalizeClientNo(clientNo);
-        if (clientNo.Length == 0 || lines.Count == 0) return;
+    private static string? CleanImageUrl(string? url)
+        => LegacyFileUrl.IsBlankOrPlaceholder(url) ? null : url;
 
-        var mats = lines
-            .Select(x => (x.materialNo ?? "").Trim())
+    private sealed record PackingBasicData(
+        int Id,
+        string? MaterialName,
+        string? MaterialType,
+        string? MaterialModel,
+        string? MateriaSpecs,
+        string? MateriaPowered,
+        string? MateriaColor,
+        string? MateriaCust,
+        double Price,
+        string? CurrencyUnit,
+        string? CustomerOuterBoxLogo,
+        string? TuoMark,
+        string? TuoMarkUrl,
+        string? BoxLabel,
+        string? BoxLabelUrl,
+        string? BoxLabel2,
+        string? BoxLabelUrl2,
+        string? NameplateUrl1,
+        string? NameplateType1,
+        string? NameplateUrl2,
+        string? NameplateType2,
+        string? PackingMethod,
+        string? PackingMethodUnit,
+        string? CartonSize,
+        double NetWeight,
+        double GrossWeight);
+
+    private static string PackingBasicDataKey(string? clientNo, string? materialNo)
+    {
+        var client = CotractPiTypes.NormalizeClientNo(clientNo);
+        var mat = (materialNo ?? "").Trim();
+        return client.Length == 0 || mat.Length == 0 ? "" : client + "\u001f" + mat;
+    }
+
+    private async Task<Dictionary<string, PackingBasicData>> LoadPackingBasicDataAsync(
+        IEnumerable<string?> clientNos, IEnumerable<string?> materialNos, CancellationToken ct)
+    {
+        var clients = clientNos
+            .Select(CotractPiTypes.NormalizeClientNo)
             .Where(x => x.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (mats.Count == 0) return;
+        var mats = materialNos
+            .Select(x => (x ?? "").Trim())
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (clients.Count == 0 || mats.Count == 0)
+            return [];
 
-        var rows = await Alive(_db.CotractBases.AsNoTracking())
-            .Where(x => x.ClientNo == clientNo && x.materialNo != null && mats.Contains(x.materialNo))
-            .Select(x => new { x.materialNo, x.nameplate_type, x.nameplate_type2 })
+        // 客户别名解析：当前客户号 -> 主客户号（没有别名映射则等于自身）
+        var aliasMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in clients)
+            aliasMap[c] = c;
+
+        var aliases = await _db.ClientAliases.AsNoTracking()
+            .Where(a => a.ClientNo != null && a.MasterClientNo != null
+                        && (a.deleteSigh == null || a.deleteSigh != "X")
+                        && clients.Contains(a.ClientNo))
+            .Select(a => new { a.ClientNo, a.MasterClientNo })
             .ToListAsync(ct);
 
-        var map = new Dictionary<string, (string? Type1, string? Type2)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in rows)
+        foreach (var a in aliases)
         {
-            var key = (r.materialNo ?? "").Trim();
-            if (key.Length == 0 || map.ContainsKey(key)) continue;
-            map[key] = (NameplateTypes.Normalize(r.nameplate_type), NameplateTypes.Normalize(r.nameplate_type2));
+            var key = (a.ClientNo ?? "").Trim();
+            var master = (a.MasterClientNo ?? "").Trim();
+            if (key.Length == 0 || master.Length == 0) continue;
+            aliasMap[key] = master;
         }
 
+        // 查基础资料时，用「原客户号 + 主客户号」的并集，保证别名和主客户的都能查到
+        var allClientNos = aliasMap.Values
+            .Concat(clients)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var rows = await Alive(_db.CotractBases.AsNoTracking())
+            .Where(x => x.ClientNo != null && x.materialNo != null
+                        && allClientNos.Contains(x.ClientNo) && mats.Contains(x.materialNo))
+            .Select(x => new
+            {
+                x.Id,
+                x.ClientNo,
+                x.materialNo,
+                x.materialName,
+                x.materialType,
+                x.materiaCust,
+                x.materiaSpecs,
+                x.materiaPowered,
+                x.materiaColor,
+                x.price,
+                x.currency_unit,
+                x.Customer_outer_box_logo,
+                x.Tuo_Mark,
+                x.Tuo_Mark_url,
+                x.Box_label,
+                x.Box_label_url,
+                x.Box_label2,
+                x.Box_label_url2,
+                x.nameplate_url,
+                x.nameplate_type,
+                x.nameplate_url2,
+                x.nameplate_type2,
+                x.Packing_method,
+                x.Packing_method_unit,
+                x.Carton_Size,
+                x.Net_weight,
+                x.gross_weight
+            })
+            .ToListAsync(ct);
+
+        // 先按「基础资料的 ClientNo」建索引
+        var byClientMat = new Dictionary<string, PackingBasicData>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in rows)
+        {
+            var key = PackingBasicDataKey(r.ClientNo, r.materialNo);
+            if (key.Length == 0 || byClientMat.ContainsKey(key)) continue;
+            byClientMat[key] = new PackingBasicData(
+                r.Id,
+                r.materialName,
+                r.materialType,
+                r.materiaCust,
+                r.materiaSpecs,
+                r.materiaPowered,
+                r.materiaColor,
+                r.materiaCust,
+                r.price,
+                r.currency_unit,
+                r.Customer_outer_box_logo,
+                r.Tuo_Mark,
+                r.Tuo_Mark_url,
+                r.Box_label,
+                r.Box_label_url,
+                r.Box_label2,
+                r.Box_label_url2,
+                r.nameplate_url,
+                r.nameplate_type,
+                r.nameplate_url2,
+                r.nameplate_type2,
+                r.Packing_method,
+                r.Packing_method_unit,
+                r.Carton_Size,
+                r.Net_weight,
+                r.gross_weight);
+        }
+
+        // 最终 map：用原始传入的 clientNo 作为 key
+        // 匹配优先级：原客户号自身命中 -> 用主客户号命中
+        var map = new Dictionary<string, PackingBasicData>(StringComparer.OrdinalIgnoreCase);
+        foreach (var client in clients)
+        {
+            var master = aliasMap.GetValueOrDefault(client, client);
+            foreach (var mat in mats)
+            {
+                var origKey = PackingBasicDataKey(client, mat);
+                // 优先用原客户号匹配
+                if (byClientMat.TryGetValue(origKey, out var data))
+                {
+                    map[origKey] = data;
+                    continue;
+                }
+                // 原客户号没有，再尝试主客户号
+                if (!string.Equals(client, master, StringComparison.OrdinalIgnoreCase))
+                {
+                    var masterKey = PackingBasicDataKey(master, mat);
+                    if (byClientMat.TryGetValue(masterKey, out var masterData))
+                        map[origKey] = masterData;
+                }
+            }
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// 按客户编号 + 物料号，把合同基础当前数据同步到装箱明细。
+    /// 只覆盖从基础数据带出且界面不可编辑的字段；客户 PO、SAP 订单、托盘字段、尾托字段等用户填写项不覆盖。
+    /// 合同基础查不到对应行时保留装箱明细原值，避免老数据丢图。
+    /// </summary>
+    public async Task ApplyPackingBasicDataAsync(
+        string? clientNo, IList<CustomsAndPackingLineDto> lines, CancellationToken ct = default)
+    {
+        if (lines.Count == 0) return;
+        var map = await LoadPackingBasicDataAsync(
+            lines.Select(_ => clientNo), lines.Select(x => x.materialNo), ct);
         foreach (var line in lines)
         {
-            var key = (line.materialNo ?? "").Trim();
-            if (key.Length == 0 || !map.TryGetValue(key, out var types)) continue;
-            line.nameplate_type = types.Type1;
-            line.nameplate_type2 = types.Type2;
+            if (map.TryGetValue(PackingBasicDataKey(clientNo, line.materialNo), out var data))
+                ApplyBasicData(line, data);
+        }
+    }
+
+    /// <summary>导出前用同一批只读字段刷新数据库里的装箱明细。</summary>
+    public async Task ApplyPackingBasicDataAsync(
+        IList<ZyqdCustomsAndPackingModel> rows, CancellationToken ct = default)
+    {
+        if (rows.Count == 0) return;
+        var map = await LoadPackingBasicDataAsync(
+            rows.Select(x => x.ClientNo), rows.Select(x => x.materialNo), ct);
+        foreach (var row in rows)
+        {
+            if (map.TryGetValue(PackingBasicDataKey(row.ClientNo, row.materialNo), out var data))
+                ApplyBasicData(row, data);
+        }
+    }
+
+    private static void ApplyBasicData(CustomsAndPackingLineDto line, PackingBasicData data)
+    {
+        line.BaseId = data.Id;
+        line.materialName = data.MaterialName;
+        line.materialType = data.MaterialType;
+        line.materialModel = data.MaterialModel;
+        line.materiaSpecs = data.MateriaSpecs;
+        line.materiaPowered = data.MateriaPowered;
+        line.materiaColor = data.MateriaColor;
+        line.materiaCust = data.MateriaCust;
+        line.price = data.Price;
+        line.currency_unit = data.CurrencyUnit;
+        line.Customer_outer_box_logo = CleanImageUrl(data.CustomerOuterBoxLogo);
+        line.Tuo_Mark = data.TuoMark;
+        line.Tuo_Mark_url = CleanImageUrl(data.TuoMarkUrl);
+        line.Box_label = data.BoxLabel;
+        line.Box_label_url = CleanImageUrl(data.BoxLabelUrl);
+        line.Box_label2 = data.BoxLabel2;
+        line.Box_label_url2 = CleanImageUrl(data.BoxLabelUrl2);
+        line.nameplate_url = CleanImageUrl(data.NameplateUrl1);
+        line.nameplate_type = line.nameplate_url is null ? null : NameplateTypes.Normalize(data.NameplateType1);
+        line.nameplate_url2 = CleanImageUrl(data.NameplateUrl2);
+        line.nameplate_type2 = line.nameplate_url2 is null ? null : NameplateTypes.Normalize(data.NameplateType2);
+        line.Packing_method = data.PackingMethod;
+        line.Packing_method_unit = data.PackingMethodUnit;
+        line.Carton_Size = data.CartonSize;
+        line.Net_weight = data.NetWeight;
+        line.gross_weight = data.GrossWeight;
+    }
+
+    private static void ApplyBasicData(ZyqdCustomsAndPackingModel row, PackingBasicData data)
+    {
+        row.materialName = data.MaterialName;
+        row.materialType = data.MaterialType;
+        row.materialModel = data.MaterialModel;
+        row.materiaSpecs = data.MateriaSpecs;
+        row.materiaPowered = data.MateriaPowered;
+        row.materiaColor = data.MateriaColor;
+        row.materiaCust = data.MateriaCust;
+        row.price = data.Price;
+        row.currency_unit = data.CurrencyUnit;
+        row.Customer_outer_box_logo = CleanImageUrl(data.CustomerOuterBoxLogo);
+        row.Tuo_Mark = data.TuoMark;
+        row.Tuo_Mark_url = CleanImageUrl(data.TuoMarkUrl);
+        row.Box_label = data.BoxLabel;
+        row.Box_label_url = CleanImageUrl(data.BoxLabelUrl);
+        row.Box_label2 = data.BoxLabel2;
+        row.Box_label_url2 = CleanImageUrl(data.BoxLabelUrl2);
+        row.nameplate_url = CleanImageUrl(data.NameplateUrl1);
+        row.nameplate_url2 = CleanImageUrl(data.NameplateUrl2);
+        row.Packing_method = data.PackingMethod;
+        row.Packing_method_unit = data.PackingMethodUnit;
+        row.Carton_Size = data.CartonSize;
+        row.Net_weight = data.NetWeight;
+        row.gross_weight = data.GrossWeight;
+    }
+
+    /// <summary>按客户编号 + 物料号，仅同步铭牌图片和类型（兼容旧调用）。</summary>
+    public async Task ApplyNameplateTypesAsync(
+        string? clientNo, IList<CustomsAndPackingLineDto> lines, CancellationToken ct = default)
+    {
+        if (lines.Count == 0) return;
+        var map = await LoadPackingBasicDataAsync(
+            lines.Select(_ => clientNo), lines.Select(x => x.materialNo), ct);
+        foreach (var line in lines)
+        {
+            if (!map.TryGetValue(PackingBasicDataKey(clientNo, line.materialNo), out var data)) continue;
+            line.nameplate_url = CleanImageUrl(data.NameplateUrl1);
+            line.nameplate_type = line.nameplate_url is null ? null : NameplateTypes.Normalize(data.NameplateType1);
+            line.nameplate_url2 = CleanImageUrl(data.NameplateUrl2);
+            line.nameplate_type2 = line.nameplate_url2 is null ? null : NameplateTypes.Normalize(data.NameplateType2);
         }
     }
 
     public async Task<List<ZyqdCotractBaseModel>> ListByClientNoAsync(string? clientNo, CancellationToken ct = default)
+        => await ListByClientNoCoreAsync(clientNo, onlyCnyRmb: false, ct);
+
+    /// <summary>内销合同专用：合同基础数据只取币种为 CNY / RMB 的物料。</summary>
+    public async Task<List<ZyqdCotractBaseModel>> ListDomesticByClientNoAsync(string? clientNo, CancellationToken ct = default)
+        => await ListByClientNoCoreAsync(clientNo, onlyCnyRmb: true, ct);
+
+    private async Task<List<ZyqdCotractBaseModel>> ListByClientNoCoreAsync(
+        string? clientNo, bool onlyCnyRmb, CancellationToken ct)
     {
         clientNo = CotractPiTypes.NormalizeClientNo(clientNo);
         if (clientNo.Length == 0)
             return [];
 
-        return await Alive(_db.CotractBases.AsNoTracking())
+        var query = Alive(_db.CotractBases.AsNoTracking())
             .Where(x => x.ClientNo == clientNo)
             .Where(x => (x.materialNo != null && x.materialNo != "")
                         || (x.materialModel != null && x.materialModel != "")
-                        || (x.materiaCust != null && x.materiaCust != ""))
+                        || (x.materiaCust != null && x.materiaCust != ""));
+
+        if (onlyCnyRmb)
+        {
+            query = query.Where(x => x.currency_unit != null
+                && (x.currency_unit.Trim().ToUpper() == "CNY"
+                    || x.currency_unit.Trim().ToUpper() == "RMB"));
+        }
+
+        return await query
             .OrderBy(x => x.materialNo)
             .Select(x => new ZyqdCotractBaseModel
             {
@@ -395,7 +661,12 @@ public class CotractBaseService
         try
         {
             savePath = await SaveImportToShareAsync(excelStream, ct);
-            await _fileOp.DecodeFileAsync(savePath, ct);
+
+            // 解密服务按路径原地解密：失败时文件仍是加密态，直接给出服务原文比后面报「不是标准 xlsx」更好排查
+            var decode = await _fileOp.DecodeFileAsync(savePath, ct);
+            if (!decode.Success)
+                return FailImport("解密失败：" + decode.Message + "（文件：" + savePath + "）");
+
             var bytes = await File.ReadAllBytesAsync(savePath, ct);
             await _fileOp.EncodeFileAsync(savePath, ct);
 
@@ -403,8 +674,7 @@ public class CotractBaseService
             if (headerCheck is not null)
                 return FailImport(headerCheck);
 
-            using var ms = new MemoryStream(bytes);
-            return await ImportWorkbookAsync(ms, empNo, scope, ct);
+            return await ImportWorkbookAsync(bytes, empNo, scope, ct);
         }
         catch (Exception ex)
         {
@@ -413,7 +683,7 @@ public class CotractBaseService
     }
 
     private async Task<CotractBaseImportResult> ImportWorkbookAsync(
-        Stream excelStream,
+        byte[] bytes,
         string? empNo,
         CotractBaseQueryDto scope,
         CancellationToken ct)
@@ -425,11 +695,24 @@ public class CotractBaseService
         XLWorkbook wb;
         try
         {
-            wb = new XLWorkbook(excelStream);
+            wb = new XLWorkbook(new MemoryStream(bytes));
         }
         catch (Exception ex)
         {
-            return FailImport(FormatExcelOpenError(ex));
+            // Excel/WPS 里图片对象名称可能为空、含 :\/?*[] 或超过 31 字符，ClosedXML 加载时直接抛异常；
+            // 文件本身没坏，把名称改合法后重开一次即可（不依赖具体报错文案）
+            var repaired = TryRepairPictureNames(bytes);
+            if (repaired is null)
+                return FailImport(FormatExcelOpenError(ex));
+
+            try
+            {
+                wb = new XLWorkbook(new MemoryStream(repaired));
+            }
+            catch (Exception retry)
+            {
+                return FailImport(FormatExcelOpenError(retry));
+            }
         }
 
         using (wb)
@@ -447,7 +730,6 @@ public class CotractBaseService
                 return FailImport("没有可导入的数据");
 
             var byKey = new Dictionary<string, ZyqdCotractBaseModel>(StringComparer.OrdinalIgnoreCase);
-            var firstRowByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (var excelRow = 2; excelRow <= lastRow; excelRow++)
             {
                 if (IsImportRowEmpty(ws, excelRow, pictures))
@@ -470,11 +752,8 @@ public class CotractBaseService
                 if (err is not null)
                     return FailImport($"第{excelRow}行，{err}");
 
+                // 文件内同一客户+物料重复时，后面的行覆盖前面的行
                 var key = ImportKey(model.ClientNo, model.materialNo);
-                if (firstRowByKey.TryGetValue(key, out var prevRow))
-                    return FailImport($"第{excelRow}行与第{prevRow}行客户编号、物料编号重复（{model.ClientNo} / {model.materialNo}）");
-
-                firstRowByKey[key] = excelRow;
                 byKey[key] = model;
             }
 
@@ -484,40 +763,39 @@ public class CotractBaseService
 
             var clientNos = rows.Select(x => x.ClientNo!.ToLower()).Distinct().ToList();
             var materialNos = rows.Select(x => x.materialNo!.ToLower()).Distinct().ToList();
-            var candidates = await _db.CotractBases
-                .AsNoTracking()
+            var candidates = await Alive(_db.CotractBases)
                 .Where(x => x.ClientNo != null && x.materialNo != null
                             && clientNos.Contains(x.ClientNo.ToLower())
                             && materialNos.Contains(x.materialNo.ToLower()))
+                .OrderBy(x => x.Id)
                 .ToListAsync(ct);
 
-            var existed = candidates.Where(x =>
-                rows.Any(n =>
-                    string.Equals(n.ClientNo, x.ClientNo, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(n.materialNo, x.materialNo, StringComparison.OrdinalIgnoreCase)))
-                .ToList();
-
-            if (existed.Count > 0)
+            var existingByKey = new Dictionary<string, ZyqdCotractBaseModel>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in candidates)
             {
-                var samples = existed
-                    .Select(x => $"{x.ClientNo}/{x.materialNo}")
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Take(8)
-                    .ToList();
-                var more = existed.Select(x => $"{x.ClientNo}/{x.materialNo}")
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Count() > samples.Count
-                    ? "…"
-                    : "";
-                return FailImport("客户编号、物料编号已存在，导入已拦截：" + string.Join("、", samples) + more);
+                var key = ImportKey(item.ClientNo, item.materialNo);
+                if (byKey.ContainsKey(key))
+                    existingByKey.TryAdd(key, item);
             }
 
             var now = DateTime.Now;
+            var inserted = 0;
+            var replaced = 0;
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
             try
             {
                 foreach (var row in rows)
                 {
+                    var key = ImportKey(row.ClientNo, row.materialNo);
+                    if (existingByKey.TryGetValue(key, out var dbRow))
+                    {
+                        CopyImportedFields(row, dbRow);
+                        dbRow.UpdateTime = now;
+                        dbRow.UpdatePerson = actor;
+                        replaced++;
+                        continue;
+                    }
+
                     row.Id = 0;
                     row.CreateTime = now;
                     row.CreatePerson = actor;
@@ -525,6 +803,7 @@ public class CotractBaseService
                     row.UpdatePerson = actor;
                     row.deleteSigh ??= "";
                     _db.CotractBases.Add(row);
+                    inserted++;
                 }
 
                 await _db.SaveChangesAsync(ct);
@@ -536,12 +815,15 @@ public class CotractBaseService
                 throw;
             }
 
+            var message = replaced > 0
+                ? $"成功导入 {rows.Count} 条（新增 {inserted} 条，覆盖 {replaced} 条）"
+                : $"成功导入 {inserted} 条";
             return new CotractBaseImportResult
             {
                 Ok = true,
-                Imported = rows.Count,
-                Replaced = 0,
-                Message = $"成功导入 {rows.Count} 条"
+                Imported = inserted,
+                Replaced = replaced,
+                Message = message
             };
         }
     }
@@ -597,12 +879,119 @@ public class CotractBaseService
             ? "文件内容损坏或格式不对（常见：xls 改后缀、加密未解开、用 WPS/网页另存异常）。"
             : detail.Contains("password", StringComparison.OrdinalIgnoreCase)
                 ? "文件可能带密码保护，请先取消密码后再上传。"
-                : "Excel 引擎无法解析该文件。";
+                : detail.Contains("picture name", StringComparison.OrdinalIgnoreCase)
+                    ? "表格里的图片对象名称不合规（超过 31 个字符，或含 :\\/?*[] 之类字符），自动修正后仍然打不开。请把这些图片删掉重新插入一次再上传。"
+                    : "Excel 引擎无法解析该文件。";
 
         return "无法打开 Excel。\n"
                + "具体原因：" + tip + "\n"
                + "技术详情：" + detail + "\n"
                + "处理建议：请先点「下载模板」，用 Excel 填写后直接上传 .xlsx（不要改成 xls，也不要只改后缀）。";
+    }
+
+    /// <summary>
+    /// 修掉 xlsx 里不合规的图片对象名称（去非法字符、空名补默认名、截到 31 字符、同表重名加后缀），
+    /// 图片本身、锚点位置和图片流都不动。没有需要修的返回 null。
+    /// </summary>
+    private static byte[]? TryRepairPictureNames(byte[] bytes)
+    {
+        if (bytes is null || bytes.Length < 4)
+            return null;
+
+        try
+        {
+            using var buffer = new MemoryStream();
+            buffer.Write(bytes, 0, bytes.Length);
+            buffer.Position = 0;
+
+            var repaired = 0;
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, leaveOpen: true))
+            {
+                var targets = zip.Entries
+                    .Where(e => e.FullName.StartsWith("xl/drawings/", StringComparison.OrdinalIgnoreCase)
+                                && e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+                    .Select(e => e.FullName)
+                    .ToList();
+
+                foreach (var path in targets)
+                {
+                    var entry = zip.GetEntry(path);
+                    if (entry is null)
+                        continue;
+
+                    XDocument doc;
+                    using (var read = entry.Open())
+                        doc = XDocument.Load(read);
+
+                    var seq = 0;
+                    var changed = 0;
+                    var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var node in doc.Descendants().Where(x => x.Name.LocalName == "cNvPr"))
+                    {
+                        seq++;
+                        var attr = node.Attribute("name");
+                        var raw = attr?.Value ?? "";
+                        var safe = MakeUniquePictureName(used, NormalizePictureName(raw, seq));
+                        if (string.Equals(safe, raw, StringComparison.Ordinal))
+                            continue;
+
+                        if (attr is null)
+                            node.SetAttributeValue("name", safe);
+                        else
+                            attr.Value = safe;
+                        changed++;
+                    }
+
+                    if (changed == 0)
+                        continue;
+
+                    repaired += changed;
+                    entry.Delete();
+                    var replaced = zip.CreateEntry(path, CompressionLevel.Optimal);
+                    using var write = replaced.Open();
+                    doc.Save(write, System.Xml.Linq.SaveOptions.DisableFormatting);
+                }
+            }
+
+            return repaired == 0 ? null : buffer.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string NormalizePictureName(string? raw, int seq)
+    {
+        const string invalidChars = @":\/?*[]";
+        var name = (raw ?? "").Trim();
+        if (name.Length > 0)
+            name = new string(name.Where(c => !invalidChars.Contains(c)).ToArray()).Trim();
+
+        if (name.Length == 0)
+            name = "Picture " + seq;
+        if (name.Length > 31)
+            name = name[..31];
+
+        return name;
+    }
+
+    /// <summary>同一 drawing 内名称必须唯一，重名时追加 _2、_3…（总长不超过 31）。</summary>
+    private static string MakeUniquePictureName(HashSet<string> used, string name)
+    {
+        if (used.Add(name))
+            return name;
+
+        for (var i = 2; i < 1000; i++)
+        {
+            var suffix = "_" + i;
+            var stem = name.Length + suffix.Length > 31 ? name[..(31 - suffix.Length)] : name;
+            var candidate = stem + suffix;
+            if (used.Add(candidate))
+                return candidate;
+        }
+
+        return name;
     }
 
     private static string ImportKey(string? clientNo, string? materialNo)
@@ -1275,16 +1664,31 @@ public class CotractBaseService
             || (x.materiaPowered != null && x.materiaPowered.Trim() != "")
             || (x.materiaCust != null && x.materiaCust.Trim() != ""));
 
-        if (string.Equals(query.FilterColumn, "CreateTime", StringComparison.Ordinal))
-            return FilterCreateTimeRange(q, query.DateStart, query.DateEnd);
-        if (string.Equals(query.FilterColumn, "UpdateTime", StringComparison.Ordinal))
-            return FilterUpdateTimeRange(q, query.DateStart, query.DateEnd);
+        // 多条件：逐条 AND 叠加；没有多条件时回退到老的单一条件口径
+        if (query.Filters is { Count: > 0 })
+        {
+            foreach (var f in query.Filters)
+                q = ApplyOneCondition(q, f.Column, (f.Keyword ?? "").Trim(), f.DateStart, f.DateEnd);
+            return q;
+        }
 
-        var keyword = query.Keyword?.Trim();
+        return ApplyOneCondition(q, query.FilterColumn, query.Keyword?.Trim() ?? "", query.DateStart, query.DateEnd);
+    }
+
+    /// <summary>单个筛选条件：创建/修改时间按区间，其余按关键字包含。</summary>
+    private static IQueryable<ZyqdCotractBaseModel> ApplyOneCondition(
+        IQueryable<ZyqdCotractBaseModel> q, string? filterColumn, string keyword,
+        DateTime? dateStart, DateTime? dateEnd)
+    {
+        if (string.Equals(filterColumn, "CreateTime", StringComparison.Ordinal))
+            return FilterCreateTimeRange(q, dateStart, dateEnd);
+        if (string.Equals(filterColumn, "UpdateTime", StringComparison.Ordinal))
+            return FilterUpdateTimeRange(q, dateStart, dateEnd);
+
         if (string.IsNullOrEmpty(keyword))
             return q;
 
-        return query.FilterColumn switch
+        return filterColumn switch
         {
             "ClientName" => q.Where(x => x.ClientName != null && x.ClientName.Contains(keyword)),
             "materialNo" => q.Where(x => x.materialNo != null && x.materialNo.Contains(keyword)),
@@ -1471,6 +1875,47 @@ public class CotractBaseService
             q = q.Where(x => x.Id != model.Id);
 
         return await q.AnyAsync(ct);
+    }
+
+    private static void CopyImportedFields(ZyqdCotractBaseModel from, ZyqdCotractBaseModel to)
+    {
+        to.Customer_outer_box_logo = from.Customer_outer_box_logo;
+        to.Tuo_Mark = from.Tuo_Mark;
+        to.Tuo_Mark_url = from.Tuo_Mark_url;
+        to.Customer_destination_country = from.Customer_destination_country;
+        to.ClientNo = from.ClientNo;
+        to.ClientName = from.ClientName;
+        to.materialNo = from.materialNo;
+        to.materialName = from.materialName;
+        to.materialType = from.materialType;
+        to.materialModel = from.materialModel;
+        to.materiaSpecs = from.materiaSpecs;
+        to.materiaPowered = from.materiaPowered;
+        to.materiaCust = from.materiaCust;
+        to.price = from.price;
+        to.Box_label = from.Box_label;
+        to.Box_label_url = from.Box_label_url;
+        to.Box_label2 = from.Box_label2;
+        to.Box_label_url2 = from.Box_label_url2;
+        to.Client_poNo = from.Client_poNo;
+        to.nameplate_url = from.nameplate_url;
+        to.nameplate_type = from.nameplate_type;
+        to.nameplate_url2 = from.nameplate_url2;
+        to.nameplate_type2 = from.nameplate_type2;
+        to.SAP_order_NO = from.SAP_order_NO;
+        to.Packing_method = from.Packing_method;
+        to.Packing_method_unit = from.Packing_method_unit;
+        to.Carton_Size = from.Carton_Size;
+        to.Pallet_Size = from.Pallet_Size;
+        to.Net_weight = from.Net_weight;
+        to.gross_weight = from.gross_weight;
+        to.Customer_Manager = from.Customer_Manager;
+        to.palletizing_method = from.palletizing_method;
+        to.palletizing_method_unit = from.palletizing_method_unit;
+        to.currency_unit = from.currency_unit;
+        to.Quantity_unit = from.Quantity_unit;
+        to.price_unit = from.price_unit;
+        to.Notes = from.Notes;
     }
 
     private static void CopyFields(ZyqdCotractBaseModel from, ZyqdCotractBaseModel to)

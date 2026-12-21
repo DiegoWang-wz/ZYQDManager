@@ -5,6 +5,7 @@
        size="@FitSize"
        disabled="@Disabled"
        readonly="@ReadOnly"
+       title="@Title"
        @onfocus="OnFocus"
        @oninput="OnInput"
        @onblur="OnBlur"/>
@@ -43,6 +44,10 @@
         background: #f5f5f5;
         color: var(--mud-palette-text-secondary, #666);
     }
+
+    .cpk-fit-input[readonly] {
+        cursor: not-allowed;
+    }
 </style>
 
 @code {
@@ -51,6 +56,7 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public string CssClass { get; set; } = "";
+    [Parameter] public string? Title { get; set; }
     [Parameter] public int MinChars { get; set; } = 5;
 
     private string _edit = "";

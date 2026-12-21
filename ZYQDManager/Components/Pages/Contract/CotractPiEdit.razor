@@ -11,6 +11,7 @@
 @inject CotractBaseService CotractBase
 @inject CrmCustomerService Crm
 @inject ClientPaymentService ClientPay
+@inject ClientAliasService ClientAlias
 @inject IJSRuntime JS
 
 <PageTitle>@Title</PageTitle>
@@ -38,7 +39,12 @@
         </button>
         <div class="cpi-picker-group">
             <input class="cpi-cell cpi-edit cpi-picker-client cpi-lookup" placeholder="选择客户编号" @bind="_productClientNo" @bind:event="oninput" @onkeydown="OnProductKey" @onblur="@(() => LoadProductsAsync(true))"/>
-            <label>选择产品信息</label>
+            <select class="cpi-topbar-select cpi-currency-select" value="@_filterCurrency" @onchange="OnFilterCurrencyChanged" disabled="@(_busy || _products.Count == 0)">
+                @foreach (var c in CurrencyOptions)
+                {
+                    <option value="@c">@CurrencyDisplay(c)</option>
+                }
+            </select>
             <div class="cpi-picker-product-wrap">
                 <MudAutocomplete T="ZyqdCotractBaseModel"
                                  @bind-Value="_selectedProduct"
@@ -193,7 +199,7 @@
                                @onchange="e => OnNativeQty(e, idx)"/>
                     </td>
                     <td colspan="1"><input class="cpi-cell cpi-center" readonly value="@line.var7"/></td>
-                    <td colspan="1"><input class="cpi-cell cpi-center" readonly value="@Curr"/></td>
+                    <td colspan="1"><input class="cpi-cell cpi-center" readonly value="@CotractPiTypes.CurrencySymbol(line.currency_unit)"/></td>
                     <td colspan="2" class="cpi-unit-cell">
                         <input class="cpi-cell cpi-center" readonly value="@line.price.ToString("0.00")"/>
                         @if (ShowDiscountHint)
@@ -202,7 +208,7 @@
                         }
                     </td>
                     <td colspan="2"><input class="cpi-cell cpi-center" readonly value="@line.var8"/></td>
-                    <td colspan="1"><input class="cpi-cell cpi-center" readonly value="@Curr"/></td>
+                    <td colspan="1"><input class="cpi-cell cpi-center" readonly value="@CotractPiTypes.CurrencySymbol(line.currency_unit)"/></td>
                     <td colspan="2"><input class="cpi-cell cpi-center" readonly value="@line.ext.ToString("0.00")"/></td>
                 </tr>
                 <tr @key="@(line.Uid + "-b")" class="@(idx % 2 == 0 ? "cpi-block-even" : "cpi-block-odd")">
@@ -211,7 +217,13 @@
                 </tr>
                 <tr @key="@(line.Uid + "-c")" class="@(idx % 2 == 0 ? "cpi-block-even" : "cpi-block-odd")">
                     <td colspan="1" class="cpi-label">Powered:</td>
-                    <td colspan="26"><input class="cpi-cell" readonly value="@line.materiaPowered"/></td>
+                    <td colspan="26" class="cpi-powered-cell">
+                        <input class="cpi-cell cpi-powered-input" readonly value="@line.materiaPowered"/>
+                        @if (!string.IsNullOrWhiteSpace(line.materialNo))
+                        {
+                            <span class="cpi-mat-no">@line.materialNo</span>
+                        }
+                    </td>
                 </tr>
                 <tr @key="@(line.Uid + "-d")" class="@(idx % 2 == 0 ? "cpi-block-even" : "cpi-block-odd")">
                     <td colspan="1" class="cpi-label">Notes:</td>
@@ -377,6 +389,13 @@
                 <td colspan="18" class="cpi-bank">@_company.Bank4</td>
                 <td colspan="10" class="cpi-warn">Please ensure that all funds remitted equal the amount of the invoice.</td>
             </tr>
+            @if (!IsJs)
+            {
+                <tr>
+                    <td colspan="18" class="cpi-bank">@_company.BankAddress</td>
+                    <td colspan="10"></td>
+                </tr>
+            }
             <tr>
                 <td colspan="18" class="cpi-bank">@_company.Bank5</td>
                 <td colspan="10"></td>
@@ -458,6 +477,16 @@
         border-radius: 3px;
         padding: 0 6px;
     }
+    .cpi-currency-select {
+        min-width: 90px;
+        width: 110px;
+    }
+    .cpi-topbar-select:disabled {
+        background: #f5f7fa;
+        color: #909399;
+        border-color: #e4e7ed;
+        cursor: not-allowed;
+    }
     .cpi-btn {
         display: inline-flex;
         align-items: center;
@@ -536,6 +565,9 @@
     .cpi-title-pi { text-align: center; font-size: 18px !important; }
     .cpi-label { text-align: left; padding: 2px 4px !important; white-space: nowrap; }
     .cpi-req { color: #f56c6c; margin-left: 2px; font-weight: 700; }
+    .cpi-mat-no { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; color: #666; white-space: nowrap; pointer-events: none; }
+    .cpi-powered-cell { position: relative; }
+    .cpi-powered-input { width: 100%; box-sizing: border-box; }
     .cpi-center { text-align: center; }
     .cpi-right { text-align: right; padding-right: 6px !important; }
     .cpi-bank {
@@ -651,10 +683,12 @@
         min-height: 26px;
         box-sizing: border-box;
     }
+    /* 所有只读格统一灰底灰字：定金比例锁定时、各列自动带出的计算值都走这里 */
     .cpi-cell[readonly],
     .cpi-cell:read-only {
         cursor: default;
-        color: #111;
+        color: #909399;
+        background: #f5f7fa;
     }
     .cpi-cell.cpi-edit {
         border: 1px solid #dcdfe6 !important;
@@ -741,6 +775,19 @@
         line-height: 26px !important;
         padding: 0 !important;
         margin: 0 !important;
+    }
+    .cpi-picker-product-wrap .mud-input.mud-input-disabled,
+    .cpi-picker-product-wrap .mud-input-control.mud-disabled .mud-input,
+    .cpi-picker-product-wrap .mud-input-control.mud-input-control-disabled .mud-input {
+        background: #f5f7fa !important;
+        border-color: #e4e7ed !important;
+        color: #909399 !important;
+        cursor: not-allowed;
+    }
+    .cpi-picker-product-wrap input.mud-input-slot:disabled {
+        color: #909399 !important;
+        -webkit-text-fill-color: #909399;
+        cursor: not-allowed;
     }
     .cpi-picker-product-wrap .mud-input-adornment {
         flex: 0 0 auto !important;
@@ -858,6 +905,7 @@
     private List<CotractPiLineDto> _lines = [];
     private List<CrmClientDto> _shipOptions = [];
     private List<ZyqdCotractBaseModel> _products = [];
+    private string _filterCurrency = "";
     private CotractPiCompanyInfo _company = CotractPiCompanyInfo.For("JC", "CNY");
     private string _billClientNo = "";
     private string _lastBillFetched = "";
@@ -930,6 +978,32 @@
     private bool ShowShipping => CotractPiTypes.ShowShippingFee(_header.BILL_TO_FOB);
     private bool ShowInsurance => CotractPiTypes.ShowInsurance(_header.BILL_TO_FOB);
     private string Curr => CotractPiTypes.CurrencySymbol(_lines.FirstOrDefault()?.currency_unit ?? _header.currency_unit);
+    private List<string> CurrencyOptions => _products
+        .Select(p => (p.currency_unit ?? "").Trim().ToUpperInvariant())
+        .Where(u => u.Length > 0 && !IsRmbCurrency(u))
+        .Distinct()
+        .OrderBy(u => u)
+        .ToList();
+    private static string CurrencyDisplay(string currencyUnit)
+    {
+        var sym = CotractPiTypes.CurrencySymbol(currencyUnit);
+        return $"{currencyUnit} ({sym})";
+    }
+    private static bool IsRmbCurrency(string currencyUnit)
+    {
+        var u = (currencyUnit ?? "").Trim().ToUpperInvariant();
+        return u is "RMB" or "CNY" or "";
+    }
+    private void OnFilterCurrencyChanged(ChangeEventArgs e)
+    {
+        _filterCurrency = e.Value?.ToString() ?? "";
+        _selectedProduct = null;
+        if (_filterCurrency.Length > 0)
+        {
+            _header.currency_unit = _filterCurrency;
+            RefreshCompany();
+        }
+    }
     private string SelectedPaymentDisplay
     {
         get
@@ -1285,9 +1359,13 @@
 
         var k = (text ?? "").Trim();
         IEnumerable<ZyqdCotractBaseModel> q = _products;
+        if (_filterCurrency.Length > 0)
+        {
+            q = q.Where(p => string.Equals(p.currency_unit?.Trim(), _filterCurrency, StringComparison.OrdinalIgnoreCase));
+        }
         if (k.Length > 0)
         {
-            q = _products.Where(p =>
+            q = q.Where(p =>
                 ContainsIgnoreCase(p.materialNo, k)
                 || ContainsIgnoreCase(p.materialName, k)
                 || ContainsIgnoreCase(p.materiaCust, k)
@@ -1435,7 +1513,6 @@
                 oks.Add($"付款客户 {data.ClientName}");
             }
 
-            ApplyForceJckOrderType();
             if (await ApplyClientPaymentAsync(notify: false))
                 oks.Add("定金和付款方式");
             else
@@ -1586,9 +1663,36 @@
         if (no.Length == 0)
         {
             _products = [];
+            _filterCurrency = "";
             return;
         }
+
+        // 物料客户号必须是付款客户本人或其从属客户（同一归属客户），否则拒绝加载
+        var billNo = CotractPiTypes.NormalizeClientNo(_billClientNo);
+        if (billNo.Length > 0 && !await ClientAlias.IsSameFamilyAsync(billNo, no))
+        {
+            _products = [];
+            _filterCurrency = "";
+            Notify.Show($"客户 {no} 不是付款客户 {billNo} 的从属客户，不能选择其物料", Severity.Error);
+            return;
+        }
+
         _products = await CotractBase.ListByClientNoAsync(no);
+        var currOptions = CurrencyOptions;
+        if (currOptions.Count > 0)
+        {
+            var prev = _filterCurrency;
+            var preferred = currOptions.FirstOrDefault(c => string.Equals(c, prev, StringComparison.OrdinalIgnoreCase));
+            if (preferred is null)
+                preferred = currOptions.FirstOrDefault(c => !IsRmbCurrency(c)) ?? currOptions[0];
+            _filterCurrency = preferred;
+            _header.currency_unit = _filterCurrency;
+            RefreshCompany();
+        }
+        else
+        {
+            _filterCurrency = "";
+        }
         if (!notify) return;
         if (_products.Count == 0)
             Notify.Show($"未获取到客户 {no} 的合同基础数据", Severity.Warning);
@@ -1721,12 +1825,6 @@
         }
     }
 
-    private void ApplyForceJckOrderType()
-    {
-        if (!CotractPiTypes.IsForceJckClient(_header.ClientNo)) return;
-        _header.var6 = CotractPiTypes.ForceJckOrderType(_header.var6);
-    }
-
     private async Task<bool> ApplyClientPaymentAsync(bool notify = true)
     {
         var row = await ClientPay.GetActiveByClientNoAsync(_header.ClientNo);
@@ -1832,7 +1930,10 @@
         var type = TemplateType;
         if (IsCustomsPi && CotractPiTypes.IsJstarFamilyOrder(_header.var6))
             type = "JCK";
-        _company = CotractPiCompanyInfo.For(type, _header.currency_unit ?? _lines.FirstOrDefault()?.currency_unit);
+        var currencyUnit = string.IsNullOrWhiteSpace(_header.currency_unit)
+            ? _lines.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.currency_unit))?.currency_unit
+            : _header.currency_unit;
+        _company = CotractPiCompanyInfo.For(type, currencyUnit);
     }
 
     private async Task ApplyDerivedCustomsRulesAsync()
@@ -1964,6 +2065,14 @@
         if (string.IsNullOrWhiteSpace(_header.ClientNo))
         {
             Notify.Show("请填写付款客户编号", Severity.Warning);
+            return false;
+        }
+
+        // 物料客户号必须与付款客户同属一个归属客户，否则不允许保存
+        var prodNo = CotractPiTypes.NormalizeClientNo(_productClientNo);
+        if (prodNo.Length > 0 && !await ClientAlias.IsSameFamilyAsync(_header.ClientNo, prodNo))
+        {
+            Notify.Show($"物料客户 {prodNo} 不是付款客户 {_header.ClientNo} 的从属客户，不能保存", Severity.Error);
             return false;
         }
 

@@ -14,8 +14,8 @@
             <MudGrid Spacing="2">
                 <MudItem xs="3">
                     <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
-                        <MudDatePicker @bind-Date="_dateStart" Label="开始" Variant="Variant.Outlined" DateFormat="yyyy-MM-dd" Margin="Margin.Dense" Class="flex-grow-1"/>
-                        <MudDatePicker @bind-Date="_dateEnd" Label="结束" Variant="Variant.Outlined" DateFormat="yyyy-MM-dd" Margin="Margin.Dense" Class="flex-grow-1"/>
+                        <MudDatePicker @bind-Date="_dateStart" Label="开始" Variant="Variant.Outlined" DateFormat="yyyy-MM-dd" TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat" Culture="@ChineseMudLocalizer.DateCulture" Margin="Margin.Dense" Class="flex-grow-1"/>
+                        <MudDatePicker @bind-Date="_dateEnd" Label="结束" Variant="Variant.Outlined" DateFormat="yyyy-MM-dd" TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat" Culture="@ChineseMudLocalizer.DateCulture" Margin="Margin.Dense" Class="flex-grow-1"/>
                     </MudStack>
                 </MudItem>
 

@@ -117,6 +117,7 @@ public static class CustomsAndPackingCalc
             UNIT = src.UNIT,
             price = src.price,
             qty = splitQty,
+            QtyLocked = src.QtyLocked,
             currency_unit = src.currency_unit,
             Packing_method = src.Packing_method,
             Packing_method_unit = src.Packing_method_unit,

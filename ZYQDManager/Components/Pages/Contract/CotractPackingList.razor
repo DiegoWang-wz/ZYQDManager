@@ -1,16 +1,18 @@
 @page "/contract-pk"
 @rendermode InteractiveServer
 @inject CustomsAndPackingService Packing
+@inject CustomsAndPackingExcelService PackingExcel
 @inject CentralAuthService Auth
 @inject CentralUserInformationService UserInfo
+@inject OaDispatchService OaDispatch
+@inject IDialogService DialogService
 @inject LastListReturnService LastListReturn
 
 <PageTitle>装箱单列表</PageTitle>
 
 <div class="cpk-page">
     <MudPaper Class="pa-3" Outlined="true">
-        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="cpk-toolbar">
-            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="cpk-toolbar-left">
+        <div class="cpk-toolbar">
                 <MudSelect T="string"
                            Value="_documentType"
                            ValueChanged="OnDocumentTypeChanged"
@@ -28,73 +30,96 @@
                         </MudSelectItem>
                     }
                 </MudSelect>
+                @* 加号放进条件下拉：选中哪个字段，就追加一个以该字段名为 label 的筛选框 *@
                 <MudSelect T="string"
-                           Value="_filterColumn"
-                           ValueChanged="OnFilterColumnChanged"
-                           Label="条件"
+                           @key="_conditionAddTick"
+                           Value="_pendingColumn"
+                           ValueChanged="OnAddCondition"
+                           Label="＋ 添加条件"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Class="cpk-filter-select">
                     @foreach (var field in CustomsAndPackingFilterFields.All)
                     {
-                        <MudSelectItem Value="@field.Key">@field.Label</MudSelectItem>
+                        <MudSelectItem Value="@field.Key" Disabled="@IsColumnUsed(field.Key)">@field.Label</MudSelectItem>
                     }
                 </MudSelect>
-                @if (IsDateFilter)
+                @foreach (var cond in _conditions)
                 {
-                    <MudDatePicker @bind-Date="_dateStart"
-                                   Label="开始"
-                                   DateFormat="yyyy-MM-dd"
-                                   Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
-                                   Variant="Variant.Outlined"
-                                   Margin="Margin.Dense"
-                                   Editable="true"
-                                   Clearable="true"
-                                   Class="cpk-filter-date"/>
-                    <MudDatePicker @bind-Date="_dateEnd"
-                                   Label="结束"
-                                   DateFormat="yyyy-MM-dd"
-                                   Culture="@(System.Globalization.CultureInfo.InvariantCulture)"
-                                   Variant="Variant.Outlined"
-                                   Margin="Margin.Dense"
-                                   Editable="true"
-                                   Clearable="true"
-                                   Class="cpk-filter-date"/>
+                    if (CustomsAndPackingFilterFields.IsDateFilter(cond.Column))
+                    {
+                        <div class="cpk-filter-date-group" @key="cond">
+                            <MudDatePicker @bind-Date="cond.DateStart"
+                                           Label="@($"{ColumnLabel(cond.Column)}起")"
+                                           DateFormat="yyyy-MM-dd"
+                                           TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                           Culture="@ChineseMudLocalizer.DateCulture"
+                                           Variant="Variant.Outlined"
+                                           Margin="Margin.Dense"
+                                           Editable="true"
+                                           Clearable="true"
+                                           Class="cpk-filter-date"/>
+                            <MudDatePicker @bind-Date="cond.DateEnd"
+                                           Label="@($"{ColumnLabel(cond.Column)}止")"
+                                           DateFormat="yyyy-MM-dd"
+                                           TitleDateFormat="@ChineseMudLocalizer.DateTitleFormat"
+                                           Culture="@ChineseMudLocalizer.DateCulture"
+                                           Variant="Variant.Outlined"
+                                           Margin="Margin.Dense"
+                                           Editable="true"
+                                           Clearable="true"
+                                           Class="cpk-filter-date"/>
+                            @if (_conditions.Count > 1)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                               Size="Size.Small"
+                                               Class="cpk-filter-op"
+                                               OnClick="() => RemoveCondition(cond)"
+                                               Disabled="_busy"/>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <MudTextField @bind-Value="cond.Keyword"
+                                      @key="cond"
+                                      Label="@ColumnLabel(cond.Column)"
+                                      Placeholder="查询内容"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Immediate="true"
+                                      Class="cpk-filter-input"
+                                      OnKeyUp="OnKeyUp"
+                                      Adornment="@(_conditions.Count > 1 ? Adornment.End : Adornment.None)"
+                                      AdornmentIcon="@Icons.Material.Filled.Close"
+                                      OnAdornmentClick="() => RemoveCondition(cond)"/>
+                    }
                 }
-                else
-                {
-                    <MudTextField @bind-Value="_keyword"
-                                  Label="内容"
-                                  Placeholder="输入查询内容"
-                                  Variant="Variant.Outlined"
-                                  Margin="Margin.Dense"
-                                  Immediate="true"
-                                  Class="cpk-filter-input"
-                                  OnKeyUp="OnKeyUp"/>
-                }
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="SearchAsync" Disabled="_busy">搜索</MudButton>
-                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearAsync" Disabled="_busy">清空</MudButton>
-                <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                    <ActivatorContent>
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Add"
-                                   EndIcon="@Icons.Material.Filled.ArrowDropDown"
-                                   OnClick="context.ToggleAsync">
-                            新建
-                        </MudButton>
-                    </ActivatorContent>
-                    <ChildContent>
-                        <MudMenuItem Icon="@Icons.Material.Filled.EditNote" Href="/contract-pk/new" Target="_blank">直接制作</MudMenuItem>
-                        <MudMenuItem Icon="@Icons.Material.Filled.LocalShipping" OnClick="GoCustomsPiForCreate">从报关PI生成</MudMenuItem>
-                    </ChildContent>
-                </MudMenu>
-            </MudStack>
-            <div class="cpk-toolbar-spacer"></div>
-            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="cpk-toolbar-right">
-                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Deselect" OnClick="ClearSelection" Disabled="_selected.Count == 0">取消选择</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteSelectedAsync" Disabled="_selected.Count == 0 || _busy">删除</MudButton>
-            </MudStack>
-        </MudStack>
+                <div class="cpk-filter-buttons">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="SearchAsync" Disabled="_busy">搜索</MudButton>
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearAsync" Disabled="_busy">清空</MudButton>
+                </div>
+                @* 弹性间隔：同排有筛选控件时把操作区推到右侧；操作区独占一行时自然靠左 *@
+                <div class="cpk-toolbar-spacer"></div>
+                <div class="cpk-actions">
+                    <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <ActivatorContent>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       EndIcon="@Icons.Material.Filled.ArrowDropDown"
+                                       OnClick="context.ToggleAsync">
+                                新建
+                            </MudButton>
+                        </ActivatorContent>
+                        <ChildContent>
+                            <MudMenuItem Icon="@Icons.Material.Filled.EditNote" Href="/contract-pk/new" Target="_blank">直接制作</MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.LocalShipping" OnClick="GoCustomsPiForCreate">从报关PI生成</MudMenuItem>
+                        </ChildContent>
+                    </MudMenu>
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Deselect" OnClick="ClearSelection" Disabled="_selected.Count == 0">取消选择</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteSelectedAsync" Disabled="_selected.Count == 0 || _busy">删除</MudButton>
+                </div>
+        </div>
     </MudPaper>
 
     <MudPaper Class="cpk-table-wrap pa-0" Outlined="true">
@@ -125,6 +150,7 @@
                     <MudTh><MudTableSortLabel T="ZyqdCustomsAndPackingModel" SortLabel="Customer_destination_country">目的国</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="ZyqdCustomsAndPackingModel" SortLabel="PIcotract_code">PI合同</MudTableSortLabel></MudTh>
                     <MudTh Class="cpk-sap-cell">SAP订单</MudTh>
+                    <MudTh Class="cpk-oa-cell">OA编号</MudTh>
                     <MudTh><MudTableSortLabel T="ZyqdCustomsAndPackingModel" SortLabel="UpdatePerson">修改人</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="ZyqdCustomsAndPackingModel" SortLabel="UpdateTime">修改时间</MudTableSortLabel></MudTh>
                     <MudTh Class="cpk-creator-cell"><MudTableSortLabel T="ZyqdCustomsAndPackingModel" SortLabel="CreatePerson">创建人</MudTableSortLabel></MudTh>
@@ -152,18 +178,48 @@
                             <span>-</span>
                         }
                     </MudTd>
+                    <MudTd Class="cpk-oa-cell">
+                        @if (!string.IsNullOrWhiteSpace(context.var9))
+                        {
+                            <span class="cpk-oa-lcbh" title="@context.var9">@context.var9</span>
+                        }
+                        else
+                        {
+                            <span>-</span>
+                        }
+                    </MudTd>
                     <MudTd>@Dash(context.UpdatePerson)</MudTd>
                     <MudTd>@DateDisplay.Format(context.UpdateTime, "-")</MudTd>
                     <MudTd Class="cpk-creator-cell">@Dash(context.CreatePerson)</MudTd>
                     <MudTd Class="cpk-createtime-cell">@DateDisplay.Format(context.CreateTime, "-")</MudTd>
                     <MudTd Class="cpk-ops-cell">
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Edit"
-                                   Href="@EditHref(context)">编辑</MudButton>
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
-                                   StartIcon="@Icons.Material.Filled.Delete"
-                                   Disabled="_busy"
-                                   OnClick="@(() => DeleteAsync(context))">删除</MudButton>
+                        <div class="cpk-ops-row">
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Edit"
+                                       Href="@EditHref(context)">编辑</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.Delete"
+                                       Disabled="_busy"
+                                       OnClick="@(() => DeleteAsync(context))">删除</MudButton>
+                        </div>
+                        @if (string.IsNullOrWhiteSpace(context.var9))
+                        {
+                            <div class="cpk-ops-row">
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                           StartIcon="@Icons.Material.Filled.Send"
+                                           Disabled="_busy"
+                                           OnClick="@(() => OaDispatchAsync(context))">OA下发</MudButton>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="cpk-ops-row">
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
+                                           StartIcon="@Icons.Material.Filled.Refresh"
+                                           Disabled="_busy"
+                                           OnClick="@(() => OaDispatchAsync(context, true))">重新OA下发</MudButton>
+                            </div>
+                        }
                     </MudTd>
                 </RowTemplate>
                 <NoRecordsContent>
@@ -181,10 +237,25 @@
 
 <style>
     .cpk-page { flex: 1 1 0; display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 12px; }
-    .cpk-toolbar { width: 100%; }
-    .cpk-toolbar-left, .cpk-toolbar-right { flex: 0 0 auto; }
-    .cpk-toolbar-right { margin-left: auto; }
-    .cpk-toolbar-spacer { flex: 1 1 auto !important; min-width: 8px; }
+    /* 工具栏：所有控件一条流排下来；操作按钮组靠右，放不下时整组换到下一行 */
+    .cpk-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-width: 0;
+    }
+    .cpk-toolbar > * { flex: 0 0 auto; }
+    /* 弹性间隔：本行有筛选控件时撑开，把操作区推到最右；操作区独占一行时不撑开，靠左 */
+    .cpk-toolbar .cpk-toolbar-spacer { flex: 1 1 0; min-width: 0; }
+    .cpk-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .cpk-actions > * { flex: 0 0 auto; }
     .cpi-doc-type-select { width: 180px; min-width: 180px; }
     .cpi-doc-type-select .mud-input-slot,
     .cpi-doc-type-select input.mud-select-input { font-weight: 600; }
@@ -209,15 +280,32 @@
     .cpi-doc-type-item.cpi-doc-type-bg { color: #ed6c02; }
     .cpi-doc-type-item.cpi-doc-type-ci { color: #7b1fa2; }
     .cpi-doc-type-item.cpi-doc-type-pk { color: #2e7d32; }
-    .cpk-filter-select { width: 140px; min-width: 140px; }
-    .cpk-filter-input { width: 200px; min-width: 200px; }
-    .cpk-filter-date { width: 180px; min-width: 180px; flex: 0 0 180px; }
+    .cpk-filter-select, .cpk-filter-input, .cpk-filter-date {
+        width: 180px;
+        min-width: 180px;
+        flex: 0 0 180px;
+    }
+    /* 查询/清空为一整组，整组换行不拆开 */
+    .cpk-filter-buttons {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        width: 180px;
+        min-width: 180px;
+        flex: 0 0 180px;
+    }
+    .cpk-filter-buttons > * { flex: 1 1 0; min-width: 0; }
+    .cpk-filter-input .mud-input-control,
+    .cpk-filter-select .mud-input-control { width: 100%; margin-top: 0 !important; }
+    /* 日期类条件：起止两个日期框 + 删除按钮成组，放不下时整体换行 */
+    .cpk-filter-date-group { display: inline-flex; align-items: center; gap: 4px; }
+    .cpk-filter-op { margin: 0; }
     .cpk-table-wrap { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
     .cpk-table { height: 100%; display: flex; flex-direction: column; }
     .cpk-table .mud-table-container { flex: 1 1 0 !important; min-height: 0 !important; overflow: auto !important; }
     .cpk-table .mud-table-pagination { flex: 0 0 auto !important; margin-top: auto; border-top: 1px solid var(--mud-palette-lines-default); }
-    .cpk-table .mud-table-head .mud-table-cell:not(.cpk-ops-cell):not(.cpk-creator-cell):not(.cpk-createtime-cell):not(.cpk-sap-cell):not(.cpk-no-cell):not(:first-child),
-    .cpk-table .mud-table-body .mud-table-cell:not(.cpk-ops-cell):not(.cpk-creator-cell):not(.cpk-createtime-cell):not(.cpk-sap-cell):not(.cpk-no-cell):not(:first-child) {
+    .cpk-table .mud-table-head .mud-table-cell:not(.cpk-ops-cell):not(.cpk-creator-cell):not(.cpk-createtime-cell):not(.cpk-sap-cell):not(.cpk-oa-cell):not(.cpk-no-cell):not(:first-child),
+    .cpk-table .mud-table-body .mud-table-cell:not(.cpk-ops-cell):not(.cpk-creator-cell):not(.cpk-createtime-cell):not(.cpk-sap-cell):not(.cpk-oa-cell):not(.cpk-no-cell):not(:first-child) {
         white-space: nowrap; min-width: 88px; vertical-align: middle;
     }
     .cpk-table .mud-table-cell.cpk-sap-cell {
@@ -281,6 +369,37 @@
         min-width: 160px;
         max-width: 160px;
         padding: 6px 8px !important;
+        white-space: normal;
+    }
+    .cpk-ops-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+    }
+    .cpk-table .mud-table-cell.cpk-oa-cell {
+        width: 200px;
+        min-width: 200px;
+        max-width: 200px;
+        padding: 6px 8px !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        vertical-align: middle;
+    }
+    .cpk-oa-lcbh {
+        display: inline-block;
+        max-width: 100%;
+        padding: 2px 6px;
+        border-radius: 3px;
+        background: #e8f5e9;
+        color: #2e7d32;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        vertical-align: middle;
     }
     .cpk-table .mud-table-cell.cpk-createtime-cell {
         right: 160px;
@@ -330,11 +449,24 @@
     private bool _ready;
     private bool _busy;
     private string _documentType = "装箱单";
-    private string _filterColumn = "客户编码";
-    private string? _keyword;
-    private DateTime? _dateStart;
-    private DateTime? _dateEnd;
-    private bool IsDateFilter => CustomsAndPackingFilterFields.IsDateFilter(_filterColumn);
+
+    /// <summary>多条件筛选：默认给一条「客户编码」。</summary>
+    private List<FilterRow> _conditions = [new FilterRow()];
+
+    /// <summary>「＋ 添加条件」下拉的选中值，始终为 null，选完即清空。</summary>
+    private string? _pendingColumn;
+
+    /// <summary>每加一条条件就 +1，用作下拉的 @key，强制它重建回占位状态。</summary>
+    private int _conditionAddTick;
+
+    /// <summary>界面上的一行筛选条件：文本类用 Keyword，日期类用 DateStart/DateEnd。</summary>
+    private sealed class FilterRow
+    {
+        public string Column { get; set; } = "客户编码";
+        public string? Keyword { get; set; }
+        public DateTime? DateStart { get; set; }
+        public DateTime? DateEnd { get; set; }
+    }
     private List<ZyqdCustomsAndPackingModel> _rows = [];
     private HashSet<ZyqdCustomsAndPackingModel> _selected = new();
     private int _skip;
@@ -360,21 +492,39 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender || _ready) return;
-        RestoreFromReturn();
+        await RestoreFromReturn();
         _ready = true;
         StateHasChanged();
     }
 
-    private void RestoreFromReturn()
+    private async Task RestoreFromReturn()
     {
-        var snap = ListUiStateStore.Take(LastListReturn, ListUiStateStore.Keys.CotractPacking);
+        var snap = await ListUiStateStore.TakeOrDefaultAsync(LastListReturn, ListUiStateStore.Keys.CotractPacking);
         if (snap is null) return;
-        if (!string.IsNullOrWhiteSpace(snap.FilterColumn))
-            _filterColumn = snap.FilterColumn!;
-        _keyword = snap.Keyword;
-        _dateStart = snap.DateStart;
-        _dateEnd = snap.DateEnd;
         _rowsPerPage = snap.PageSize > 0 ? snap.PageSize : 20;
+
+        var restored = ParseConditions(snap.Extra);
+        if (restored.Count > 0)
+        {
+            _conditions = restored;
+        }
+        else if (!string.IsNullOrWhiteSpace(snap.Keyword)
+            || snap.DateStart is not null
+            || snap.DateEnd is not null)
+        {
+            // 兼容老快照：单条件 FilterColumn + Keyword + 日期
+            _conditions =
+            [
+                new FilterRow
+                {
+                    Column = string.IsNullOrWhiteSpace(snap.FilterColumn) ? "客户编码" : snap.FilterColumn!,
+                    Keyword = snap.Keyword,
+                    DateStart = snap.DateStart,
+                    DateEnd = snap.DateEnd
+                }
+            ];
+        }
+
         _currentPage = snap.Page < 0 ? 0 : snap.Page;
     }
 
@@ -383,11 +533,67 @@
         {
             Page = page < 0 ? 0 : page,
             PageSize = pageSize > 0 ? pageSize : 20,
-            FilterColumn = _filterColumn,
-            Keyword = _keyword,
-            DateStart = _dateStart,
-            DateEnd = _dateEnd,
+            FilterColumn = _conditions.Count > 0 ? _conditions[0].Column : "客户编码",
+            Keyword = _conditions.Count > 0 ? _conditions[0].Keyword : null,
+            DateStart = _conditions.Count > 0 ? _conditions[0].DateStart : null,
+            DateEnd = _conditions.Count > 0 ? _conditions[0].DateEnd : null,
+            Extra = SerializeConditions(_conditions),
         });
+
+    /// <summary>条件压成字符串：条件之间 \u001e，字段/内容/起/止之间 \u001f。</summary>
+    private static string? SerializeConditions(List<FilterRow> rows)
+    {
+        var parts = rows
+            .Select(r => string.Join('\u001f',
+                r.Column,
+                r.Keyword?.Trim() ?? "",
+                r.DateStart?.ToString("yyyy-MM-dd") ?? "",
+                r.DateEnd?.ToString("yyyy-MM-dd") ?? ""))
+            .ToList();
+        return parts.Count == 0 ? null : string.Join('\u001e', parts);
+    }
+
+    private static List<FilterRow> ParseConditions(string? text)
+    {
+        var list = new List<FilterRow>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+
+        foreach (var part in text.Split('\u001e'))
+        {
+            var kv = part.Split('\u001f');
+            if (kv.Length < 1) continue;
+            list.Add(new FilterRow
+            {
+                Column = string.IsNullOrWhiteSpace(kv[0]) ? "客户编码" : kv[0],
+                Keyword = kv.Length > 1 ? kv[1] : "",
+                DateStart = kv.Length > 2 && DateTime.TryParse(kv[2], out var ds) ? ds : null,
+                DateEnd = kv.Length > 3 && DateTime.TryParse(kv[3], out var de) ? de : null
+            });
+        }
+
+        return list;
+    }
+
+    /// <summary>界面条件转查询 DTO：文本要有内容、日期要有起止，空条件忽略。</summary>
+    private List<ListFilterCondition> ActiveFilters()
+        => _conditions
+            .Where(c => !string.IsNullOrWhiteSpace(c.Keyword) || c.DateStart is not null || c.DateEnd is not null)
+            .Select(c => new ListFilterCondition
+            {
+                Column = c.Column,
+                Keyword = (c.Keyword ?? "").Trim(),
+                DateStart = c.DateStart,
+                DateEnd = c.DateEnd
+            })
+            .ToList();
+
+    private static string ColumnLabel(string column)
+    {
+        foreach (var field in CustomsAndPackingFilterFields.All)
+            if (string.Equals(field.Key, column, StringComparison.Ordinal))
+                return field.Label;
+        return column;
+    }
 
     private void OnDocumentTypeChanged(string value)
     {
@@ -429,22 +635,41 @@
 
     private async Task ClearAsync()
     {
-        _keyword = null;
-        _filterColumn = "客户编码";
-        _dateStart = null;
-        _dateEnd = null;
+        // 只清条件值，保留已添加的条件框
+        foreach (var cond in _conditions)
+        {
+            cond.Keyword = null;
+            cond.DateStart = null;
+            cond.DateEnd = null;
+        }
         await SearchAsync();
     }
 
-    private void OnFilterColumnChanged(string value)
+    /// <summary>下拉选中一个字段 = 追加一行筛选框，输入框 label 就是字段名。</summary>
+    private void OnAddCondition(string? column)
     {
-        var wasDate = IsDateFilter;
-        _filterColumn = value ?? "客户编码";
-        if (IsDateFilter)
-            _keyword = null;
-        else if (wasDate)
-            _dateStart = _dateEnd = null;
+        _pendingColumn = null;
+        _conditionAddTick++;
+
+        if (string.IsNullOrWhiteSpace(column)) return;
+        if (IsColumnUsed(column)) return;
+
+        _conditions.Add(new FilterRow { Column = column });
+        // 增删条件后立即记住布局，不必等点查询
+        PersistAsync(_currentPage, _rowsPerPage);
     }
+
+    /// <summary>删掉指定条件；只剩一条时不允许删。</summary>
+    private void RemoveCondition(FilterRow row)
+    {
+        if (_conditions.Count <= 1) return;
+        _conditions.Remove(row);
+        // 增删条件后立即记住布局，不必等点查询
+        PersistAsync(_currentPage, _rowsPerPage);
+    }
+
+    private bool IsColumnUsed(string column)
+        => _conditions.Any(c => string.Equals(c.Column, column, StringComparison.Ordinal));
 
     private void ClearSelection() => _selected.Clear();
 
@@ -468,6 +693,156 @@
             await ReloadTableAsync(false);
         }
         finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// 装箱单 OA 下发：先按报关导出流程检查并生成 Excel，上传拿 docid，再创建 OA 流程。
+    /// </summary>
+    private async Task OaDispatchAsync(ZyqdCustomsAndPackingModel row, bool force = false)
+    {
+        if (_busy) return;
+        var guid = (row.DocumentGuid ?? "").Trim();
+        if (guid.Length == 0)
+        {
+            Notify.Show("单据编号为空，无法下发", Severity.Warning);
+            return;
+        }
+        if (!force && !string.IsNullOrWhiteSpace(row.var9))
+        {
+            Notify.Show($"该装箱单已下发 OA，流程编号：{row.var9}", Severity.Info);
+            return;
+        }
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            force ? "确认重新 OA 下发" : "确认 OA 下发",
+            force
+                ? $"该装箱单已下发 OA，原流程编号：{row.var9}。重新下发会再生成一条 OA 流程，并把本系统记录的流程编号更新为新编号。确定继续吗？"
+                : $"确定将客户 {Dash(row.ClientNo)} 的装箱单下发到 OA 吗？下发后会生成 OA 流程。",
+            yesText: force ? "确认重新下发" : "确认下发",
+            cancelText: "取消");
+        if (confirmed != true) return;
+
+        _busy = true;
+        StateHasChanged();
+        try
+        {
+            var auth = await Auth.GetStoredAsync();
+            var empNo = (auth?.EmpNo ?? "").Trim();
+            if (empNo.Length == 0)
+            {
+                Notify.Show("未获取到当前工号，无法下发", Severity.Warning);
+                return;
+            }
+
+            var issues = await PackingExcel.FindMissingNameplateTypesAsync(guid);
+            if (issues.Count > 0)
+            {
+                Notify.Show(CustomsAndPackingExcelService.FormatNameplateTypeIssues(issues), Severity.Warning);
+                return;
+            }
+
+            var xlsx = await PackingExcel.BuildAsync(guid, "报关");
+            var rows = await Packing.GetByGuidAsync(guid);
+            var main = rows.FirstOrDefault() ?? row;
+
+            var orders = rows.SelectMany(x => (x.SAP_order_NO ?? "")
+                    .Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var orderText = string.Join("+", orders);
+            var clientCode = (main.ClientNo ?? row.ClientNo ?? "").Trim();
+
+            var (_, displayName, _, _) = await UserInfo.GetAsync(empNo);
+            var applicant = string.IsNullOrWhiteSpace(displayName) ? empNo : displayName.Trim();
+
+            var matter = $"{clientCode}-{orderText}-装箱单下发";
+            var title = $"捷昌-遮阳驱动销售部-{applicant}-{matter}";
+            var fileName = string.IsNullOrWhiteSpace(orderText)
+                ? "装箱单.xlsx"
+                : $"{orderText}装箱单.xlsx";
+
+            Notify.Show("正在上传装箱单附件…", Severity.Info, 60000);
+            var uploaded = await OaDispatch.UploadFileAsync(xlsx, fileName, empNo);
+            if (!uploaded.Ok || string.IsNullOrWhiteSpace(uploaded.DocId))
+            {
+                Notify.Clear();
+                var raw = ShortRaw(uploaded.Raw);
+                var detail = string.IsNullOrWhiteSpace(raw) ? "" : $"\n接口返回：{raw}";
+                Notify.Show(
+                    $"OA 附件上传失败（userCode={empNo}）：{uploaded.Message ?? "未知原因"}{detail}",
+                    Severity.Error, 8000);
+                return;
+            }
+
+            var request = new OaCreateFlowRequest
+            {
+                Lcbt = title,
+                IsNextFlow = "1",
+                SQR = empNo,
+                SQRQ = DateTime.Now.ToString("yyyy-MM-dd"),
+                BZ = "",
+                FJ = uploaded.DocId,
+                XSDDH = orderText,
+                Zxdw1 = "0",
+                Cj = "4",
+                GGSM = matter
+            };
+
+            Notify.Show("正在发起 OA 流程…", Severity.Info, 60000);
+            var created = await OaDispatch.CreateFlowAsync(request);
+            if (!created.Ok)
+            {
+                Notify.Clear();
+                var raw = ShortRaw(created.Raw);
+                var detail = string.IsNullOrWhiteSpace(raw) ? "" : $"\n接口返回：{raw}";
+                Notify.Show($"OA 流程创建失败：{created.Message ?? "未知原因"}{detail}", Severity.Error, 8000);
+                return;
+            }
+
+            // 优先使用 OA 返回的 workflow_num；为空时回退到 lcbh。
+            var flowNo = !string.IsNullOrWhiteSpace(created.WorkflowNum)
+                ? created.WorkflowNum
+                : created.Lcbh;
+            var flowLabel = string.IsNullOrWhiteSpace(created.WorkflowNum) ? "OA流程ID" : "流程编号";
+
+            // 先提示成功，再保存和刷新，避免保存/刷新较慢时页面看起来没有反馈。
+            Notify.Clear();
+            Notify.Show("OA 下发成功：" + title
+                        + (string.IsNullOrWhiteSpace(flowNo) ? "" : $"，{flowLabel}：{flowNo}"),
+                Severity.Success, 10000);
+
+            // 保存 OA 流程编号，列表把按钮切换成编号展示，避免重复下发。
+            if (!string.IsNullOrWhiteSpace(flowNo))
+            {
+                var saved = await Packing.SetOaLcbhAsync(guid, flowNo, empNo);
+                if (!saved.Ok)
+                    Notify.Show("OA 下发成功，但流程编号保存失败：" + (saved.Message ?? "未知原因"), Severity.Warning, 10000);
+                row.var9 = flowNo;
+                await ReloadTableAsync(false);
+            }
+            else
+            {
+                Notify.Show("OA 已下发成功，但接口未返回 workflow_num/lcbh，流程编号未保存", Severity.Warning, 10000);
+            }
+        }
+        catch (Exception ex)
+        {
+            Notify.Clear();
+            Notify.Show("OA 下发失败：" + ex.Message, Severity.Error, 8000);
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private static string? ShortRaw(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var text = raw.Trim();
+        return text.Length <= 300 ? text : text[..300] + "…";
     }
 
     private async Task DeleteSelectedAsync()
@@ -546,10 +921,7 @@
         }
         return new CustomsAndPackingQueryDto
         {
-            FilterColumn = _filterColumn,
-            Keyword = IsDateFilter ? null : _keyword,
-            DateStart = IsDateFilter ? _dateStart : null,
-            DateEnd = IsDateFilter ? _dateEnd : null,
+            Filters = ActiveFilters(),
             ViewAll = viewAll,
             ViewerEmpNo = auth?.EmpNo
         };

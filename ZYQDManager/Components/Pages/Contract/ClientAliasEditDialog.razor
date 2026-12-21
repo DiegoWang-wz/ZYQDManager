@@ -1,0 +1,106 @@
+@inject ClientAliasService Service
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="_model.ClientNo"
+                      Label="客户编号"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Disabled="_saving"
+                      FullWidth="true"/>
+        <MudTextField @bind-Value="_model.ClientName"
+                      Label="客户名称"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Disabled="_saving"
+                      FullWidth="true"/>
+        <MudTextField @bind-Value="_model.MasterClientNo"
+                      Label="归属客户编号"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Disabled="_saving"
+                      FullWidth="true"/>
+        <MudTextField @bind-Value="_model.Remark"
+                      Label="备注"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Disabled="_saving"
+                      FullWidth="true"
+                      Lines="3"
+                      Multiline="true"/>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Disabled="_saving">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   OnClick="Submit" Disabled="_saving">@(_saving ? "保存中…" : "保存")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public bool IsCreate { get; set; }
+    [Parameter] public ZyqdClientAliasModel Model { get; set; } = new();
+    [Parameter] public string? OperatorNo { get; set; }
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private bool _saving;
+    private ZyqdClientAliasModel _model = new();
+
+    public static async Task<bool> ShowAsync(IDialogService dialog, bool isCreate,
+        ZyqdClientAliasModel model, string? operatorNo)
+    {
+        var parameters = new DialogParameters<ClientAliasEditDialog>
+        {
+            { x => x.IsCreate, isCreate },
+            { x => x.Model, model },
+            { x => x.OperatorNo, operatorNo }
+        };
+        var options = new DialogOptions
+        {
+            CloseButton = true,
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true
+        };
+        var instance = await dialog.ShowAsync<ClientAliasEditDialog>(
+            isCreate ? "新增客户从属关系" : "编辑客户从属关系", parameters, options);
+        var result = await instance.Result;
+        return result is { Canceled: false, Data: true };
+    }
+
+    protected override void OnParametersSet()
+    {
+        _model = new ZyqdClientAliasModel
+        {
+            Id = Model?.Id ?? 0,
+            ClientNo = Model?.ClientNo,
+            ClientName = Model?.ClientName,
+            MasterClientNo = Model?.MasterClientNo,
+            Remark = Model?.Remark
+        };
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task Submit()
+    {
+        _saving = true;
+        try
+        {
+            var (ok, msg, _) = await Service.SaveAsync(_model, OperatorNo);
+            if (!ok)
+            {
+                Notify.Show(msg ?? "保存失败", Severity.Error);
+                return;
+            }
+            Notify.Show("保存成功", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("保存失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

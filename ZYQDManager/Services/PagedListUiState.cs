@@ -1,7 +1,7 @@
 namespace ZYQDManager.Services;
 
 /// <summary>
-/// 通用分页列表 UI 快照；仅由 LastListReturnService 在顶栏返回时恢复一次。
+/// 通用分页列表 UI 快照；既用于顶栏返回恢复，也作为 localStorage 里记住的筛选条件。
 /// </summary>
 public sealed class PagedListUiState
 {

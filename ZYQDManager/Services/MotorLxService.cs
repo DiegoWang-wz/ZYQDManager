@@ -40,6 +40,52 @@ public class MotorLxService
             .FirstOrDefaultAsync(ct);
     }
 
+    /// <summary>项目编号（项目主表 ProjectNo）；项目不存在时返回 null。</summary>
+    public Task<string?> GetProjectNoAsync(string projectGuid, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(projectGuid))
+            return Task.FromResult<string?>(null);
+
+        return _db.Projects.AsNoTracking()
+            .Where(x => x.ProjectGuid == projectGuid && x.DeleteFlag != "X")
+            .Select(x => x.ProjectNo)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>
+    /// 保存项目编号。只有销售经理可以写；空串按「未填写」存 NULL，
+    /// 值没变时不刷新项目审计字段。
+    /// </summary>
+    public async Task<(bool Ok, string Message)> SaveProjectNoAsync(
+        string projectGuid,
+        string? projectNo,
+        string? empNo,
+        string? role,
+        CancellationToken ct = default)
+    {
+        if (!AppRoles.IsSalesManager(role))
+            return (false, "只有销售经理可以填写项目编号");
+
+        if (string.IsNullOrWhiteSpace(projectGuid))
+            return (false, "缺少项目标识，项目编号未保存");
+
+        var project = await _db.Projects
+            .FirstOrDefaultAsync(x => x.ProjectGuid == projectGuid && x.DeleteFlag != "X", ct);
+        if (project is null)
+            return (false, "未找到项目，项目编号未保存");
+
+        var value = string.IsNullOrWhiteSpace(projectNo) ? null : projectNo.Trim();
+        if (string.Equals(project.ProjectNo, value, StringComparison.Ordinal))
+            return (true, "项目编号未变化");
+
+        project.ProjectNo = value;
+        project.UpdateTime = DateTime.Now;
+        project.UpdatePersonCode = empNo;
+
+        await _db.SaveChangesAsync(ct);
+        return (true, "项目编号已保存");
+    }
+
     /// <summary>指定版本立项单的 DocGuid；该版本没有立项单时返回 null。</summary>
     public Task<string?> GetLxDocGuidAsync(string projectGuid, string versionNo, CancellationToken ct = default)
     {
@@ -348,7 +394,8 @@ public class MotorLxService
         CancellationToken ct = default,
         string? productType = null,
         string? myEmpNo = null,
-        string? myRole = null)
+        string? myRole = null,
+        bool viewAllProjects = false)
     {
         var type = string.IsNullOrWhiteSpace(productType) ? ProjectTypes.Motor : productType;
 
@@ -356,10 +403,9 @@ public class MotorLxService
             .Where(x => x.DeleteFlag != "X"
                         && x.Status != ProjectStatus.Void
                         && x.ProductType == type);
+        q = ApplyVisibility(q, myEmpNo, myRole, viewAllProjects);
 
-        var keyword = (query.Keyword ?? "").Trim();
-        if (keyword.Length > 0)
-            q = ApplyProjectKeyword(q, query.FilterColumn, keyword);
+        q = ApplyProjectFilters(q, query.Filters, query.FilterColumn, query.Keyword);
 
         var total = await q.CountAsync(ct);
 
@@ -386,7 +432,8 @@ public class MotorLxService
         string? myEmpNo,
         string? myRole,
         string? productType = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool viewAllProjects = false)
     {
         var me = (myEmpNo ?? "").Trim();
         if (me.Length == 0) return 0;
@@ -395,10 +442,13 @@ public class MotorLxService
 
         // 当前版本优先取项目表上的 CurrentVersionNo，取不到就按版本号倒序取最新，
         // 等价于原来的 SameVersion(...) ?? OrderByDescending(VersionNo).First()。
-        var rows = await _db.Projects.AsNoTracking()
-            .Where(x => x.DeleteFlag != "X"
-                        && x.Status != ProjectStatus.Void
-                        && x.ProductType == type)
+        var todoQ = ApplyVisibility(
+            _db.Projects.AsNoTracking()
+                .Where(x => x.DeleteFlag != "X"
+                            && x.Status != ProjectStatus.Void
+                            && x.ProductType == type),
+            myEmpNo, myRole, viewAllProjects);
+        var rows = await todoQ
             .Select(x => new
             {
                 x.OwnerEmpNo,
@@ -423,7 +473,7 @@ public class MotorLxService
         {
             var ver = p.Ver;
 
-            var node = MotorNode.Normalize(ver?.CurrentNode ?? MotorNode.None);
+            var node = MotorNode.NormalizeResting(ver?.CurrentNode ?? MotorNode.None);
             if (ver is not null
                 && string.Equals(ver.Status, MotorFlow.VersionArchived, StringComparison.OrdinalIgnoreCase))
                 node = MotorNode.Archived;
@@ -442,6 +492,40 @@ public class MotorLxService
         }
 
         return todo;
+    }
+
+    /// <summary>
+    /// 「全部」视图用：把已分页的项目行构建成电机列表行。
+    /// 供页面统一按主表排序分页后分流调用，避免各产品各自分页再拼接导致同类扎堆。
+    /// </summary>
+    public async Task<List<MotorLxListDto>> BuildRowsFromProjectsAsync(
+        List<ProjectModel> page, string? myEmpNo, string? myRole, CancellationToken ct)
+    {
+        var rows = await BuildListRowsAsync(page, ct);
+        await FillStageAsync(rows, myEmpNo, myRole, ct);
+        return rows;
+    }
+
+    /// <summary>
+    /// 「全部」视图用：按统一条件过滤 / 排序 / 分页项目主表，返回项目行供分流构建。
+    /// </summary>
+    public async Task<(List<ProjectModel> Page, int Total)> QueryProjectModelsAsync(
+        MotorLxQueryDto query, int skip, int take, string? sortLabel, bool sortDescending,
+        string[] productTypes, string? myEmpNo, string? myRole, CancellationToken ct,
+        bool viewAllProjects = false)
+    {
+        var q = _db.Projects.AsNoTracking()
+            .Where(x => x.DeleteFlag != "X"
+                        && x.Status != ProjectStatus.Void
+                        && productTypes.Contains(x.ProductType));
+        q = ApplyVisibility(q, myEmpNo, myRole, viewAllProjects);
+        q = ApplyProjectFilters(q, query.Filters, query.FilterColumn, query.Keyword);
+        var total = await q.CountAsync(ct);
+        var page = await ApplyProjectSort(q, sortLabel, sortDescending)
+            .Skip(Math.Max(0, skip))
+            .Take(take <= 0 ? 20 : take)
+            .ToListAsync(ct);
+        return (page, total);
     }
 
     /// <summary>
@@ -495,6 +579,7 @@ public class MotorLxService
                 Customer = p.Customer,
                 DemandPerson = p.DemandPerson,
                 CustomerPartCode = p.CustomerPartCode,
+                ProjectNo = p.ProjectNo,
                 MotorModelSpec = p.MotorModelSpec,
                 Description = p.Description,
                 OwnerEmpNo = p.OwnerEmpNo,
@@ -604,6 +689,16 @@ public class MotorLxService
             .GroupBy(x => VerKey(x.ProjectGuid, x.VersionNo))
             .ToDictionary(g => g.Key, g => g.First());
 
+        // 每个版本最后一条流程记录的状态：用来判断这一版是不是刚被退回（退回后没人再动过）。
+        var lastLogRows = await _db.ProjectFlowLogs.AsNoTracking()
+            .Where(x => guids.Contains(x.ProjectGuid))
+            .Select(x => new { x.ProjectGuid, x.VersionNo, x.Seq, x.State })
+            .ToListAsync(ct);
+
+        var lastLogMap = lastLogRows
+            .GroupBy(x => VerKey(x.ProjectGuid, x.VersionNo))
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Seq).First().State);
+
         // 审批节点的显示名（研发经理 / 终审人）也从员工表取
         var approverKeys = verRows
             .SelectMany(x => new[] { x.ManagerEmpNo, x.FinalEmpNo })
@@ -634,7 +729,8 @@ public class MotorLxService
             crMap.TryGetValue(key, out var cr);
             verMap.TryGetValue(key, out var ver);
 
-            var node = MotorNode.Normalize(ver?.CurrentNode ?? MotorNode.None);
+            // 停在 2/4/8（提交时的伴随节点）的历史数据，按它前面那个可停留节点处理
+            var node = MotorNode.NormalizeResting(ver?.CurrentNode ?? MotorNode.None);
             var archived = node == MotorNode.Archived
                            || string.Equals(ver?.Status, MotorFlow.VersionArchived, StringComparison.OrdinalIgnoreCase);
             if (archived) node = MotorNode.Archived;
@@ -680,6 +776,10 @@ public class MotorLxService
                 ver is null ? null : NameOf(approverNames, ver.FinalEmpNo));
 
             row.IsMyTodo = MotorNode.IsMine(node, pendingEmpNo, pendingRole, myEmpNo, myRole);
+
+            // 这一版最后一步是「退回」：当前处理人标成「被退回，重新编写中」
+            row.Rejected = lastLogMap.TryGetValue(key, out var lastState)
+                           && string.Equals(lastState, MotorFlow.LogReject, StringComparison.Ordinal);
         }
     }
 
@@ -780,6 +880,38 @@ public class MotorLxService
         return projects.Count > 0 ? projects.Count : lxs.Count;
     }
 
+    /// <summary>
+    /// 多条件筛选：每个条件内部是「字段包含关键字」，条件之间 AND。
+    /// 没有任何有效条件时回退到老的单一 FilterColumn/Keyword 口径（其它调用方仍在用）。
+    /// </summary>
+    private static IQueryable<ProjectModel> ApplyProjectFilters(
+        IQueryable<ProjectModel> q,
+        IReadOnlyCollection<ListFilterCondition>? filters,
+        string? fallbackColumn,
+        string? fallbackKeyword)
+    {
+        var applied = 0;
+        if (filters is { Count: > 0 })
+        {
+            foreach (var f in filters)
+            {
+                var kw = (f.Keyword ?? "").Trim();
+                if (kw.Length == 0) continue;
+                q = ApplyProjectKeyword(q, f.Column, kw);
+                applied++;
+            }
+        }
+
+        if (applied == 0)
+        {
+            var kw = (fallbackKeyword ?? "").Trim();
+            if (kw.Length > 0)
+                q = ApplyProjectKeyword(q, fallbackColumn, kw);
+        }
+
+        return q;
+    }
+
     private static IQueryable<ProjectModel> ApplyProjectKeyword(
         IQueryable<ProjectModel> q, string? filterColumn, string keyword)
     {
@@ -789,14 +921,135 @@ public class MotorLxService
                 q.Where(x => x.DemandPerson != null && x.DemandPerson.Contains(keyword)),
             MotorLxFilterColumns.CustomerPartCode =>
                 q.Where(x => x.CustomerPartCode != null && x.CustomerPartCode.Contains(keyword)),
+            MotorLxFilterColumns.ProjectNo =>
+                q.Where(x => x.ProjectNo != null && x.ProjectNo.Contains(keyword)),
             MotorLxFilterColumns.MotorModelSpec =>
                 q.Where(x => x.MotorModelSpec != null && x.MotorModelSpec.Contains(keyword)),
             MotorLxFilterColumns.Description =>
                 q.Where(x => x.Description != null && x.Description.Contains(keyword)),
-            MotorLxFilterColumns.Status =>
-                q.Where(x => x.Status.Contains(keyword)),
+            MotorLxFilterColumns.OwnerEmpNo =>
+                q.Where(x => x.OwnerEmpNo != null && x.OwnerEmpNo.Contains(keyword)),
             _ => q.Where(x => x.Customer != null && x.Customer.Contains(keyword))
         };
+    }
+
+    /// <summary>
+    /// 数据范围下推到 SQL：管理员/销售经理看全部；业务员只看负责人是自己；
+    /// 研发工程师/研发经理看指派给自己（立项工程师）或自己要审批（版本经理/终审/待办人）的项目。
+    /// 人员管理「数据范围」里勾了「全部项目（项目管理）」的也看全部。
+    /// 必须在分页前过滤，否则分页总数会包含无权查看的项目。
+    /// </summary>
+    private IQueryable<ProjectModel> ApplyVisibility(
+        IQueryable<ProjectModel> q, string? myEmpNo, string? myRole, bool viewAllProjects = false)
+    {
+        var me = (myEmpNo ?? "").Trim();
+        if (me.Length == 0) return q.Where(_ => false);
+
+        if (viewAllProjects) return q;
+        if (AppRoles.IsAdmin(myRole, myEmpNo)) return q;
+
+        if (AppRoles.IsRdRole(myRole))
+        {
+            // 工程师：当前版本立项单上登记的 EngineerCode，且流程已经进到研发环节（节点 3 起）；
+            // 审批人：当前版本的研发经理 / 终审人 / 待办工号（三者覆盖指派审批与角色待办落到具体人的情况）。
+            // 「全部」视图会复用本方法同时过滤电机 + 遥控器，所以两张立项单表都要查；
+            // 单产品视图外层已按 ProductType 限定，多查一张表不影响结果。
+            //
+            // 节点 ≤ 2（编写立项单 / 指派工程师）是业务员的地盘：规格书被退回立项单后，
+            // 项目要从研发侧消失，等业务员重新提交、节点回到 3 再出现。
+            var selfScope = q.Where(x =>
+                (_db.MotorLx.Any(l => l.ProjectGuid == x.ProjectGuid
+                                      && l.DeleteFlag != "X"
+                                      && l.VersionNo == x.CurrentVersionNo
+                                      && l.EngineerCode == me)
+                 && _db.ProjectVersions.Any(v => v.ProjectGuid == x.ProjectGuid
+                                                 && v.VersionNo == x.CurrentVersionNo
+                                                 && v.CurrentNode > MotorNode.AssignEngineer))
+                || (_db.RemoteLx.Any(l => l.ProjectGuid == x.ProjectGuid
+                                          && l.DeleteFlag != "X"
+                                          && l.VersionNo == x.CurrentVersionNo
+                                          && l.EngineerCode == me)
+                    && _db.ProjectVersions.Any(v => v.ProjectGuid == x.ProjectGuid
+                                                    && v.VersionNo == x.CurrentVersionNo
+                                                    && v.CurrentNode > MotorNode.AssignEngineer))
+                || _db.ProjectVersions.Any(v => v.ProjectGuid == x.ProjectGuid
+                                                && v.VersionNo == x.CurrentVersionNo
+                                                && (v.PendingEmpNo == me
+                                                    || ((v.ManagerEmpNo == me || v.FinalEmpNo == me)
+                                                        && v.CurrentNode > MotorNode.AssignEngineer))));
+
+            // 特殊化：研发部门经理可看「销售提交给本部门工程师」的全部项目。
+            // 部门 → 经理组集中配置在 ProjectSpecialSettings，别在这里写死工号。
+            var departments = ProjectSpecialSettings.DepartmentsOfManager(me).ToList();
+            if (departments.Count == 0) return selfScope;
+
+            return q.Where(x =>
+                (_db.MotorLx.Any(l => l.ProjectGuid == x.ProjectGuid
+                                      && l.DeleteFlag != "X"
+                                      && l.VersionNo == x.CurrentVersionNo
+                                      && l.EngineerCode == me)
+                 && _db.ProjectVersions.Any(v => v.ProjectGuid == x.ProjectGuid
+                                                 && v.VersionNo == x.CurrentVersionNo
+                                                 && v.CurrentNode > MotorNode.AssignEngineer))
+                || (_db.RemoteLx.Any(l => l.ProjectGuid == x.ProjectGuid
+                                          && l.DeleteFlag != "X"
+                                          && l.VersionNo == x.CurrentVersionNo
+                                          && l.EngineerCode == me)
+                    && _db.ProjectVersions.Any(v => v.ProjectGuid == x.ProjectGuid
+                                                    && v.VersionNo == x.CurrentVersionNo
+                                                    && v.CurrentNode > MotorNode.AssignEngineer))
+                || _db.ProjectVersions.Any(v => v.ProjectGuid == x.ProjectGuid
+                                                && v.VersionNo == x.CurrentVersionNo
+                                                && (v.PendingEmpNo == me
+                                                    || ((v.ManagerEmpNo == me || v.FinalEmpNo == me)
+                                                        && v.CurrentNode > MotorNode.AssignEngineer)))
+                || (_db.MotorLx.Any(l => l.ProjectGuid == x.ProjectGuid
+                                         && l.DeleteFlag != "X"
+                                         && l.VersionNo == x.CurrentVersionNo
+                                         && l.EngineerCode != null
+                                         && _db.Employees.Any(e => e.EmpNo == l.EngineerCode
+                                                                   && e.Department != null
+                                                                   && departments.Contains(e.Department)))
+                    && _db.ProjectVersions.Any(v => v.ProjectGuid == x.ProjectGuid
+                                                    && v.VersionNo == x.CurrentVersionNo
+                                                    && v.CurrentNode > MotorNode.AssignEngineer))
+                || (_db.RemoteLx.Any(l => l.ProjectGuid == x.ProjectGuid
+                                          && l.DeleteFlag != "X"
+                                          && l.VersionNo == x.CurrentVersionNo
+                                          && l.EngineerCode != null
+                                          && _db.Employees.Any(e => e.EmpNo == l.EngineerCode
+                                                                    && e.Department != null
+                                                                    && departments.Contains(e.Department)))
+                    && _db.ProjectVersions.Any(v => v.ProjectGuid == x.ProjectGuid
+                                                    && v.VersionNo == x.CurrentVersionNo
+                                                    && v.CurrentNode > MotorNode.AssignEngineer)));
+        }
+
+        // 销售：本人提交的始终可见；配置了销售小组时，本组同事提交给研发一部 / 二部的项目也可见。
+        // 小组配置在 ProjectSpecialSettings，别在这里写死工号。
+        var peers = ProjectSpecialSettings.SalesPeersOf(me).ToList();
+        if (peers.Count == 0)
+            return q.Where(x => x.OwnerEmpNo == me);
+
+        var rdDepartments = ProjectSpecialSettings.RdDepartments.ToList();
+        return q.Where(x =>
+            x.OwnerEmpNo == me
+            || (x.OwnerEmpNo != null
+                && peers.Contains(x.OwnerEmpNo)
+                && (_db.MotorLx.Any(l => l.ProjectGuid == x.ProjectGuid
+                                          && l.DeleteFlag != "X"
+                                          && l.VersionNo == x.CurrentVersionNo
+                                          && l.EngineerCode != null
+                                          && _db.Employees.Any(e => e.EmpNo == l.EngineerCode
+                                                                    && e.Department != null
+                                                                    && rdDepartments.Contains(e.Department)))
+                    || _db.RemoteLx.Any(l => l.ProjectGuid == x.ProjectGuid
+                                             && l.DeleteFlag != "X"
+                                             && l.VersionNo == x.CurrentVersionNo
+                                             && l.EngineerCode != null
+                                             && _db.Employees.Any(e => e.EmpNo == l.EngineerCode
+                                                                       && e.Department != null
+                                                                       && rdDepartments.Contains(e.Department))))));
     }
 
     /// <summary>排序列白名单；统一追加 Id 作为并列时的次序，保证翻页结果稳定。</summary>

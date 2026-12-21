@@ -1,6 +1,7 @@
 ﻿@inject RemoteDocService DocSvc
 @inject RemoteLxService LxSvc
 @inject RemoteFlowService FlowSvc
+@inject ProjectTodoNotifyService MailNotify
 @inject RemoteSignFileService SignFiles
 @inject RemoteSheetExportService SheetExport
 @inject LibreOfficePdfService LibreOffice
@@ -281,7 +282,7 @@
             </tbody>
         </table>
 
-        <RemoteSpecSections Extra="_extra" Editable="_editable"/>
+        <RemoteSpecSections Extra="_extra" Editable="_editable" ShowOtherSection="true"/>
     </fieldset>
 </div>
 
@@ -646,7 +647,8 @@
         _canApprove = IsLatestVersion
                       && Same(_head.Status, RemoteFlow.GgPendingManager)
                       && await FlowSvc.HasRoleAsync(RemoteFlow.RoleRdManager, _empNo)
-                      && IsAssignedToMe(_managerEmpNo);
+                      && (IsAssignedToMe(_managerEmpNo)
+                          || await FlowSvc.IsDepartmentManagerAsync(_head.ProjectGuid, _head.VersionNo, _empNo));
 
         _loaded = true;
         _snapshot = SnapshotNow();
@@ -719,7 +721,8 @@
             _canApprove = IsLatestVersion
                           && Same(row.Status, RemoteFlow.GgPendingManager)
                           && await FlowSvc.HasRoleAsync(RemoteFlow.RoleRdManager, _empNo)
-                          && IsAssignedToMe(_managerEmpNo);
+                          && (IsAssignedToMe(_managerEmpNo)
+                              || await FlowSvc.IsDepartmentManagerAsync(row.ProjectGuid, row.VersionNo, _empNo));
 
             _snapshot = SnapshotNow();
         }
@@ -791,9 +794,29 @@
         }
     }
 
+    /// <summary>
+    /// 收件人没申请系统邮箱时先弹一次提醒：提醒邮件发不出去，对方可能不能及时回复。
+    /// 返回 false 表示提交人选择取消。
+    /// </summary>
+    private async Task<bool> ConfirmMailRecipientsAsync(IEnumerable<string?> empNos)
+    {
+        var missing = await MailNotify.GetWithoutEmailAsync(empNos);
+        if (missing.Count == 0) return true;
+
+        var ok = await DialogService.ShowMessageBoxAsync(
+            "邮箱提醒",
+            $"{string.Join("、", missing)} 未申请系统邮箱，邮件提醒发不出去，可能不能及时做出回复。是否继续提交？",
+            yesText: "继续提交",
+            cancelText: "取消");
+        return ok == true;
+    }
+
     private async Task SubmitAsync()
     {
         if (IsNew || string.IsNullOrWhiteSpace(_head.DocGuid)) return;
+
+        // 一、二节参数、第四节的图、第六节包装都必须填完才能提交（保存草稿不拦）
+        if (!await CheckRequiredAsync()) return;
 
         // 提交前先落一次库，避免页面上的最后一次输入没保存
         var saved = await TrySaveBeforeActionAsync();
@@ -802,6 +825,30 @@
         // 提交审批必须指派研发经理：人员来自 JcCommonApi（角色 = 研发经理）
         // 退回后重新提交时，默认带上版本上上次指派的经理
         var versionDocs = await DocSvc.GetVersionDocsAsync(_head.ProjectGuid, _head.VersionNo);
+
+        // 特殊化：工程师属于配置里的研发部门时，不弹选人框，直接转发给该部门的研发经理组。
+        // 部门 → 经理组集中配置在 ProjectSpecialSettings。
+        var autoManagers = await FlowSvc.GetDepartmentManagersAsync(_head.ProjectGuid, _head.VersionNo);
+        if (autoManagers.Count > 0)
+        {
+            if (!await ConfirmMailRecipientsAsync(autoManagers.Select(x => x.EmpNo))) return;
+
+            _busy = true;
+            try
+            {
+                var (ok, msg) = await FlowSvc.SubmitGgAsync(
+                    _head.DocGuid!, autoManagers[0].EmpNo, autoManagers[0].Name,
+                    _empNo, _empName, comment: null,
+                    autoManagerEmpNos: autoManagers.Select(x => x.EmpNo).ToList());
+                Notify.Show(msg, ok ? Severity.Success : Severity.Warning);
+                if (ok) await LoadAsync(_head.DocGuid!);
+            }
+            finally
+            {
+                _busy = false;
+            }
+            return;
+        }
 
         var dialog = await DialogService.ShowAsync<RemoteSubmitDialog>(
             "提交研发经理审批",
@@ -821,6 +868,8 @@
 
         var result = await dialog.Result;
         if (result is null || result.Canceled || result.Data is not MotorSubmitPick pick) return;
+
+        if (!await ConfirmMailRecipientsAsync([pick.EmpNo])) return;
 
         _busy = true;
         try
@@ -865,7 +914,8 @@
         var finalEmp = _vDocs.Version?.FinalEmpNo;
         var finalName = _vDocs.NodeNames.TryGetValue(finalEmp ?? "", out var fn) ? fn : null;
         var options = RemoteNode.All
-            .Where(x => x.Node < current)
+            // 节点 2「指派研发工程师」是提交立项单时的伴随动作，不能停留，退回时不出现在选项里
+            .Where(x => x.Node < current && x.Node != RemoteNode.AssignEngineer)
             .Select(x => new MotorRejectOption(
                 x.Node,
                 RemoteNode.OptionLabel(x.Node),
@@ -954,6 +1004,26 @@
 
     /// <summary>页面上的内容是否还没保存：和加载/上次保存时的快照比字符串。</summary>
     private bool HasUnsavedChanges => _loaded && !FormSnapshot.Same(SnapshotNow(), _snapshot);
+
+    /// <summary>
+    /// 提交前必填校验：缺项一次列全并拦住提交。只拦「提交审批」，保存草稿不受影响。
+    /// 规则见 <see cref="RemoteDocRequired"/>。
+    /// </summary>
+    private async Task<bool> CheckRequiredAsync()
+    {
+        var missing = RemoteDocRequired.Missing(_extra);
+        if (missing.Count == 0) return true;
+
+        const int show = 20;
+        var detail = missing.Count <= show
+            ? string.Join("、", missing)
+            : string.Join("、", missing.Take(show)) + $"，等共 {missing.Count} 项";
+        await DialogService.ShowMessageBoxAsync(
+            "必填项未填完",
+            $"以下必填项还没填，填完才能提交审批：{detail}",
+            yesText: "知道了");
+        return false;
+    }
 
     /// <summary>
     /// 提交前先落一次库：有未保存的修改时先问一句「是否保存后提交」，

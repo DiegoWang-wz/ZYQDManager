@@ -120,6 +120,13 @@ public sealed class SetSystemEnabledRequestDto
     public bool Enabled { get; set; }
 }
 
+/// <summary>本人自助切换身份（业务员 / 检测员 / 研发工程师）。</summary>
+public sealed class SelfRoleRequestDto
+{
+    public string Role { get; set; } = "";
+    public Dictionary<string, ControlPermissionApiDto>? Controls { get; set; }
+}
+
 public sealed class CreateCentralUserRequestDto
 {
     public string EmpNo { get; set; } = "";
@@ -162,6 +169,12 @@ public sealed class ZyqdUserInformationDto
 
     /// <summary>可查看全部装箱单。null 表示旧数据，回退到 <see cref="ViewAllCustomers"/>。</summary>
     public bool? ViewAllPacking { get; set; }
+
+    /// <summary>
+    /// 可查看项目管理下的全部项目。null 表示旧数据，按 false 处理（保持原有按角色/负责人的可见范围）。
+    /// 管理员 / 销售经理始终可见全部，不依赖此开关。
+    /// </summary>
+    public bool? ViewAllProjects { get; set; }
 
     /// <summary>中文报价签名名称（替代旧表 T_ZYQD_Quotation_signature.signature）</summary>
     public string? Signature { get; set; }
@@ -250,6 +263,7 @@ public sealed class ManagedUserRowDto
     public bool ViewAllCustomers { get; set; }
     public bool ViewAllPiCi { get; set; }
     public bool ViewAllPacking { get; set; }
+    public bool ViewAllProjects { get; set; }
     public bool CanViewInvoiceKp { get; set; }
     public string? Department { get; set; }
     public string? Email { get; set; }
@@ -268,6 +282,7 @@ public sealed class ManagedUserRowDto
             if (ViewAllCustomers) parts.Add("全部客户");
             if (ViewAllPiCi) parts.Add("全部PI/CI");
             if (ViewAllPacking) parts.Add("全部装箱");
+            if (ViewAllProjects) parts.Add("全部项目");
             return parts.Count == 0 ? "已分配/本人" : string.Join("、", parts);
         }
     }
@@ -303,6 +318,7 @@ public sealed class SaveManagedUserDto
     public bool ViewAllCustomers { get; set; }
     public bool ViewAllPiCi { get; set; }
     public bool ViewAllPacking { get; set; }
+    public bool ViewAllProjects { get; set; }
     public bool CanViewInvoiceKp { get; set; }
     public string? Department { get; set; }
     public string? Email { get; set; }

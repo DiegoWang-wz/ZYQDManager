@@ -8,25 +8,25 @@ namespace ZYQDManager.Services;
 public class LibreOfficePdfService
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
-    /// <summary>复用固定配置目录，避免每次导出都冷初始化 UserInstallation。</summary>
-    private static readonly string SharedProfileDir =
-        Path.Combine(Path.GetTempPath(), "zyqd-lo-profile");
 
     private readonly IOptionsMonitor<LibreOfficeOptions> _options;
     private readonly FileOperationService _fileOp;
+    private readonly IHostEnvironment _env;
     private readonly ILogger<LibreOfficePdfService> _log;
 
     public LibreOfficePdfService(
         IOptionsMonitor<LibreOfficeOptions> options,
         FileOperationService fileOp,
+        IHostEnvironment env,
         ILogger<LibreOfficePdfService> log)
     {
         _options = options;
         _fileOp = fileOp;
+        _env = env;
         _log = log;
     }
 
-    /// <summary>启动时后台预热，缩短首次导出等待。</summary>
+    /// <summary>启动时后台自检 soffice 可调用（每次导出都用独立配置目录，这里只确认环境可用）。</summary>
     public async Task WarmupAsync(CancellationToken ct = default)
     {
         try
@@ -109,27 +109,75 @@ public class LibreOfficePdfService
         if (xlsx is null || xlsx.Length == 0)
             throw new InvalidOperationException("没有可转换的 Excel 内容");
 
-        var work = Path.Combine(Path.GetTempPath(), "zyqd-lo-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(work);
-        var xlsxPath = Path.Combine(work, "pi.xlsx");
-        await File.WriteAllBytesAsync(xlsxPath, xlsx, ct);
-
+        var timeout = TimeSpan.FromSeconds(Math.Max(60, _options.CurrentValue.TimeoutSeconds));
+        var (work, pdfPath) = await ConvertToPdfFileAsync(exe, xlsx, timeout, ct);
         try
         {
-            var timeout = TimeSpan.FromSeconds(Math.Max(60, _options.CurrentValue.TimeoutSeconds));
-            var args =
-                "--headless --nologo --nofirststartwizard --norestore --nolockcheck " +
-                "--convert-to pdf:calc_pdf_Export " +
-                $"--outdir \"{work}\" \"{xlsxPath}\"";
-            var (code, output) = await RunAsync(exe, args, timeout, ct, work, waitPdfDir: work);
-            var pdfPath = Directory.GetFiles(work, "*.pdf").FirstOrDefault();
-            if (pdfPath is null || new FileInfo(pdfPath).Length == 0)
-                throw new InvalidOperationException($"LibreOffice 未生成 PDF (exit {code}) {FirstLine(output)}");
+            // 本地运行（Development）：soffice 就在本机，产出直接返回，不走 3.246 的解密服务
+            // （解密服务只认它自己机器上的路径，看不到本机临时目录，会报「文件不存在」）
+            if (_env.IsDevelopment())
+            {
+                _log.LogInformation("本地运行，直接返回 LibreOffice 生成的 PDF（跳过解密）：{Path}", pdfPath);
+                return await File.ReadAllBytesAsync(pdfPath, ct);
+            }
+
             return await _fileOp.ReadDecryptedPdfAsync(pdfPath, _log, ct);
         }
         finally
         {
             TryDeleteDir(work);
+        }
+    }
+
+    /// <summary>
+    /// 调 soffice 把 xlsx 转成 PDF，返回 (工作目录, PDF 路径)；调用方负责删工作目录。
+    /// 转换失败（含 soffice 崩溃）会换一份新的工作目录和配置目录重试一次。
+    /// </summary>
+    private async Task<(string Work, string PdfPath)> ConvertToPdfFileAsync(
+        string exe, byte[] xlsx, TimeSpan timeout, CancellationToken ct)
+    {
+        var failures = new List<string>();
+        for (var attempt = 1; ; attempt++)
+        {
+            var work = Path.Combine(Path.GetTempPath(), "zyqd-lo-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(work);
+            var xlsxPath = Path.Combine(work, "pi.xlsx");
+            string? error;
+            try
+            {
+                await File.WriteAllBytesAsync(xlsxPath, xlsx, ct);
+                var args =
+                    "--headless --nologo --nofirststartwizard --norestore --nolockcheck " +
+                    "--convert-to pdf:calc_pdf_Export " +
+                    $"--outdir \"{work}\" \"{xlsxPath}\"";
+                var (code, output) = await RunAsync(exe, args, timeout, ct, work, waitPdfDir: work);
+                var pdfPath = Directory.GetFiles(work, "*.pdf").FirstOrDefault();
+                if (pdfPath is not null && new FileInfo(pdfPath).Length > 0)
+                {
+                    if (attempt > 1)
+                        _log.LogWarning("LibreOffice 第 {Attempt} 次转换成功（首次失败：{First}）", attempt, failures[0]);
+                    return (work, pdfPath);
+                }
+
+                error = $"LibreOffice 未生成 PDF (exit {code} / 0x{code:X8}) {FirstLine(output)}".Trim();
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                TryDeleteDir(work);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+
+            failures.Add(error);
+            _log.LogWarning("LibreOffice 转换失败（第 {Attempt} 次，独立配置目录）：{Error}", attempt, error);
+            TryDeleteDir(work);
+            if (attempt >= 2)
+                throw new InvalidOperationException(
+                    failures[0] == failures[1] ? failures[1] : failures[0] + " ；重试仍失败：" + failures[1]);
+            await Task.Delay(300, ct);
         }
     }
 
@@ -142,11 +190,14 @@ public class LibreOfficePdfService
         string? waitPdfDir = null)
     {
         await Gate.WaitAsync(ct);
+        // 每次调用都用独立的 UserInstallation 配置目录：
+        // 固定共享的 profile 一旦被强杀/多实例并发写坏，之后所有转换都会让 soffice 直接崩溃
+        //（进程退出码 0xC0000409），且报错里拿不到任何输出，非常难查；独立目录成本仅多约 0.2 秒。
+        var profileDir = Path.Combine(Path.GetTempPath(), "zyqd-lo-prof-" + Guid.NewGuid().ToString("N"));
         try
         {
-            Directory.CreateDirectory(SharedProfileDir);
-            var profileUri = new Uri(SharedProfileDir + Path.DirectorySeparatorChar).AbsoluteUri.TrimEnd('/');
-            // 固定配置目录可能残留 .lock，加 nolockcheck；测试路径原先没有该参数
+            Directory.CreateDirectory(profileDir);
+            var profileUri = new Uri(profileDir + Path.DirectorySeparatorChar).AbsoluteUri.TrimEnd('/');
             var flags = extraArgs.Contains("--nolockcheck", StringComparison.OrdinalIgnoreCase)
                 ? extraArgs
                 : "--nolockcheck " + extraArgs;
@@ -207,6 +258,7 @@ public class LibreOfficePdfService
         }
         finally
         {
+            TryDeleteDir(profileDir);
             Gate.Release();
         }
     }

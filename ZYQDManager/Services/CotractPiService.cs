@@ -134,7 +134,7 @@ public class CotractPiService
     public async Task<(List<ZyqdCotractPiModel> Rows, string? Error)> LoadDerivedDraftAsync(
         string? sourceGuids, string? orderType, string documentKind, CancellationToken ct = default)
     {
-        var rows = await GetByGuidsAsync(sourceGuids, ct);
+        var rows = CotractPiTypes.OrderSourceDocsByCreated(await GetByGuidsAsync(sourceGuids, ct));
         if (rows.Count == 0)
             return ([], null);
 
@@ -430,6 +430,67 @@ public class CotractPiService
         return (true, null, guid);
     }
 
+    /// <summary>
+    /// 复制一张客户 PI：内容一模一样，发票号尾号 +1，其余按新建逻辑落库（新 Guid、新创建人/时间）。
+    /// 返回 (是否成功, 消息, 新单据 Guid)。
+    /// </summary>
+    public async Task<(bool Ok, string? Message, string? NewGuid)> CopyByGuidAsync(
+        string? sourceGuid, string? empNo, CancellationToken ct = default)
+    {
+        empNo = (empNo ?? "").Trim();
+        if (empNo.Length == 0)
+            return (false, "无法获取当前登录工号，请重新登录后再复制", null);
+
+        var rows = await GetByGuidAsync(sourceGuid, ct);
+        if (rows.Count == 0)
+            return (false, "源单据不存在或已被删除", null);
+
+        var header = rows[0];
+        var orderType = header.var6;
+
+        // 发票号按新建 PI 的规则生成（当天日期 + 客户名，占用则 -1/-2），不沿用源单号
+        var nextInvoice = await BuildInvoiceNoAsync(
+            header.ClientNo, header.ClientName_old, orderType, excludeDocumentGuid: null, ct);
+
+        // 清空只属于源单据的字段，header 其余字段原样保留（一模一样）
+        header.Id = 0;
+        header.DocumentGuid = null;
+        header.INVOICE_NO = nextInvoice;
+        header.var13 = null;   // 整单来源发票号
+        header.var14 = null;   // 整单来源 Guid
+        header.CreateTime = null;
+        header.UpdateTime = null;
+        header.CreatePerson = null;
+        header.UpdatePerson = null;
+        header.deleteSigh = "N";
+        header.deleteTime = null;
+        header.deletePerson = null;
+
+        // 明细行：从源行还原，保留原始单价（var9）避免重算丢价
+        var lines = rows.Select(x => new CotractPiLineDto
+        {
+            materiaCust = x.materiaCust,
+            materialNo = x.materialNo,
+            materialName = x.materialName,
+            materialModel = x.materialModel,
+            materiaSpecs = x.materiaSpecs,
+            materiaPowered = x.materiaPowered,
+            Notes = x.Notes,
+            qty = x.qty,
+            var7 = x.var7,
+            currency_unit = x.currency_unit,
+            price = x.price,
+            origin_price = double.TryParse(x.var9, out var n) && n != 0 ? n : x.price,
+            var8 = x.var8,
+            ext = x.ext,
+            SourceInvoice = null,
+            SourceGuid = null
+        }).ToList();
+
+        var (ok, msg, newGuid) = await SaveAsync(header, lines, empNo, isCreate: true, ct);
+        return (ok, msg, newGuid);
+    }
+
     private static string? Validate(ZyqdCotractPiModel header, List<CotractPiLineDto> lines)
     {
         if (string.IsNullOrWhiteSpace(header.email))
@@ -478,16 +539,30 @@ public class CotractPiService
         else if (query.RequireClientNo)
             return q.Where(x => false);
 
-        // 仅条件为日期/创建日期时按区间筛；否则走关键字
-        if (string.Equals(query.FilterColumn, "创建日期", StringComparison.Ordinal))
+        // 多条件：逐条 AND 叠加；没有多条件时回退到老的单一条件口径
+        if (query.Filters is { Count: > 0 })
         {
-            if (query.DateStart is { } from)
+            foreach (var f in query.Filters)
+                q = ApplyOneCondition(q, f.Column, (f.Keyword ?? "").Trim(), f.DateStart, f.DateEnd);
+            return q;
+        }
+
+        return ApplyOneCondition(q, query.FilterColumn, (query.Keyword ?? "").Trim(), query.DateStart, query.DateEnd);
+    }
+
+    /// <summary>单个筛选条件：日期类字段按区间，其余按关键字包含。</summary>
+    private static IQueryable<ZyqdCotractPiModel> ApplyOneCondition(
+        IQueryable<ZyqdCotractPiModel> q, string? column, string keyword, DateTime? dateStart, DateTime? dateEnd)
+    {
+        if (string.Equals(column, "创建日期", StringComparison.Ordinal))
+        {
+            if (dateStart is { } from)
             {
                 var start = from.Date;
                 q = q.Where(x => x.CreateTime != null && x.CreateTime >= start);
             }
 
-            if (query.DateEnd is { } to)
+            if (dateEnd is { } to)
             {
                 var end = to.Date.AddDays(1);
                 q = q.Where(x => x.CreateTime != null && x.CreateTime < end);
@@ -496,16 +571,16 @@ public class CotractPiService
             return q;
         }
 
-        if (string.Equals(query.FilterColumn, "日期", StringComparison.Ordinal))
+        if (string.Equals(column, "日期", StringComparison.Ordinal))
         {
             // BILL_TO_DATE 存 yyyy-MM-dd，可用字符串比较
-            if (query.DateStart is { } from)
+            if (dateStart is { } from)
             {
                 var start = from.Date.ToString("yyyy-MM-dd");
                 q = q.Where(x => x.BILL_TO_DATE != null && x.BILL_TO_DATE.CompareTo(start) >= 0);
             }
 
-            if (query.DateEnd is { } to)
+            if (dateEnd is { } to)
             {
                 var end = to.Date.ToString("yyyy-MM-dd");
                 q = q.Where(x => x.BILL_TO_DATE != null && x.BILL_TO_DATE.CompareTo(end) <= 0);
@@ -514,15 +589,15 @@ public class CotractPiService
             return q;
         }
 
-        if (string.Equals(query.FilterColumn, "修改时间", StringComparison.Ordinal))
+        if (string.Equals(column, "修改时间", StringComparison.Ordinal))
         {
-            if (query.DateStart is { } from)
+            if (dateStart is { } from)
             {
                 var start = from.Date;
                 q = q.Where(x => x.UpdateTime != null && x.UpdateTime >= start);
             }
 
-            if (query.DateEnd is { } to)
+            if (dateEnd is { } to)
             {
                 var end = to.Date.AddDays(1);
                 q = q.Where(x => x.UpdateTime != null && x.UpdateTime < end);
@@ -531,11 +606,10 @@ public class CotractPiService
             return q;
         }
 
-        var keyword = (query.Keyword ?? "").Trim();
         if (keyword.Length == 0)
             return q;
 
-        return query.FilterColumn switch
+        return column switch
         {
             "客户编号" or "ClientNo" => q.Where(x => x.ClientNo != null
                 && (x.ClientNo.Contains(keyword) || x.ClientNo.EndsWith(keyword))),

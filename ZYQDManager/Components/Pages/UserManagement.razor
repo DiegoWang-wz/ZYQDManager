@@ -4,42 +4,57 @@
 @using ZYQDManager.Components.Pages.Contract
 @inject CentralAuthService Auth
 @inject CentralUserManagementService UsersApi
+@inject UserDirectoryService Directory
 @inject CentralUserInformationService UserInfo
 @inject UserCustomerAssignService CustomerAssign
 @inject CotractBaseService CotractBase
+@inject LastListReturnService LastListReturn
 
 <PageTitle>人员管理</PageTitle>
 
 <div class="personnel-page">
     <MudPaper Class="pa-3" Outlined="true">
-        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
-            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="personnel-filter">
-                <MudSelect T="string" @bind-Value="_filterColumn" Label="条件" Variant="Variant.Outlined" Margin="Margin.Dense" Class="personnel-filter-select">
-                    <MudSelectItem Value="@("EmpNo")">工号</MudSelectItem>
-                    <MudSelectItem Value="@("DisplayName")">姓名</MudSelectItem>
-                    <MudSelectItem Value="@("Role")">角色</MudSelectItem>
-                    <MudSelectItem Value="@("ViewAllCustomers")">数据范围</MudSelectItem>
-                    <MudSelectItem Value="@("Department")">部门</MudSelectItem>
-                    <MudSelectItem Value="@("Email")">邮箱</MudSelectItem>
-                    <MudSelectItem Value="@("Phone")">电话</MudSelectItem>
-                    <MudSelectItem Value="@("Customer")">客户</MudSelectItem>
-                    <MudSelectItem Value="@("Status")">状态</MudSelectItem>
-                </MudSelect>
-                <MudTextField @bind-Value="_keyword"
-                              Label="内容"
-                              Placeholder="输入关键词"
+        <div class="personnel-toolbar">
+            @* 加号放进条件下拉：选中哪个字段，就追加一个以该字段名为 label 的筛选框 *@
+            <MudSelect T="string"
+                       @key="_conditionAddTick"
+                       Value="_pendingColumn"
+                       ValueChanged="OnAddCondition"
+                       Label="＋ 添加条件"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Class="personnel-filter-select">
+                @foreach (var field in FilterFields)
+                {
+                    <MudSelectItem Value="@field.Key" Disabled="@IsColumnUsed(field.Key)">@field.Label</MudSelectItem>
+                }
+            </MudSelect>
+            @foreach (var cond in _conditions)
+            {
+                <MudTextField @bind-Value="cond.Keyword"
+                              @key="cond"
+                              Label="@ColumnLabel(cond.Column)"
+                              Placeholder="查询内容"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true"
                               Class="personnel-filter-input"
-                              OnKeyUp="OnKeywordKeyUp"/>
+                              OnKeyUp="OnKeywordKeyUp"
+                              Adornment="@(_conditions.Count > 1 ? Adornment.End : Adornment.None)"
+                              AdornmentIcon="@Icons.Material.Filled.Close"
+                              OnAdornmentClick="() => RemoveCondition(cond)"/>
+            }
+            <div class="personnel-filter-buttons">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search" OnClick="ApplyFilter" Disabled="_busy">查询</MudButton>
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Clear" OnClick="ClearFilter" Disabled="_busy">清空</MudButton>
-            </MudStack>
-            <MudSpacer/>
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="ReloadAsync" Disabled="_busy">刷新</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="OpenCreate" Disabled="_busy">新建人员</MudButton>
-        </MudStack>
+            </div>
+            @* 弹性间隔：同排有筛选控件时把操作区推到右侧；操作区独占一行时自然靠左 *@
+            <div class="personnel-toolbar-spacer"></div>
+            <div class="personnel-actions">
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="ReloadAsync" Disabled="_busy">刷新</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="OpenCreate" Disabled="_busy">新建人员</MudButton>
+            </div>
+        </div>
     </MudPaper>
 
     <MudPaper Class="personnel-table-wrap pa-0" Outlined="true">
@@ -181,6 +196,10 @@
                                    Color="Color.Primary"
                                    Disabled="@IsAdminRole"
                                    Label="全部装箱单"/>
+                        <MudSwitch T="bool" @bind-Value="ViewAllProjectsSwitch"
+                                   Color="Color.Primary"
+                                   Disabled="@IsAdminRole"
+                                   Label="全部项目（项目管理）"/>
                     }
                     <MudSwitch T="bool" @bind-Value="_edit.CanViewInvoiceKp"
                                Color="Color.Primary"
@@ -476,20 +495,51 @@
         flex: 0 0 220px !important;
     }
 
-    .personnel-filter {
-        flex: 0 0 auto !important;
-        width: auto !important;
+    /* 工具栏：所有控件一条流排下来；操作按钮组靠右，放不下时整组换到下一行 */
+    .personnel-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-width: 0;
     }
 
-    .personnel-filter-select {
-        width: 140px;
-        flex: 0 0 140px !important;
+    .personnel-toolbar > * {
+        flex: 0 0 auto;
     }
 
-    .personnel-filter-input {
-        width: 220px;
-        flex: 0 0 220px !important;
+    /* 弹性间隔：本行有筛选控件时撑开，把操作区推到最右；操作区独占一行时不撑开，靠左 */
+    .personnel-toolbar .personnel-toolbar-spacer { flex: 1 1 0; min-width: 0; }
+
+    .personnel-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
     }
+
+    .personnel-actions > * {
+        flex: 0 0 auto;
+    }
+
+    .personnel-filter-select, .personnel-filter-input {
+        width: 180px;
+        min-width: 180px;
+        flex: 0 0 180px !important;
+    }
+
+    /* 查询/清空为一整组，整组换行不拆开 */
+    .personnel-filter-buttons {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        width: 180px;
+        min-width: 180px;
+        flex: 0 0 180px !important;
+    }
+
+    .personnel-filter-buttons > * { flex: 1 1 0; min-width: 0; }
 
     .personnel-table tbody .personnel-row-inactive,
     .personnel-table tbody .personnel-row-inactive td,
@@ -573,10 +623,39 @@
     private bool _sigUploading;
     private bool _sigUploadingEn;
     private const long MaxSigBytes = 8L * 1024 * 1024;
-    private string _filterColumn = "EmpNo";
-    private string _keyword = "";
-    private string _appliedColumn = "EmpNo";
-    private string _appliedKeyword = "";
+
+    /// <summary>可筛选字段（Key 用于匹配，Label 作为输入框 label）。</summary>
+    private static readonly (string Key, string Label)[] FilterFields =
+    [
+        ("EmpNo", "工号"),
+        ("DisplayName", "姓名"),
+        ("Role", "角色"),
+        ("ViewAllCustomers", "数据范围"),
+        ("Department", "部门"),
+        ("Email", "邮箱"),
+        ("Phone", "电话"),
+        ("Customer", "客户"),
+        ("Status", "状态"),
+    ];
+
+    /// <summary>多条件筛选：默认给一条「工号」。</summary>
+    private List<FilterRow> _conditions = [new FilterRow()];
+
+    /// <summary>已生效的条件快照，点「查询」后才替换。</summary>
+    private List<FilterRow> _appliedConditions = [];
+
+    /// <summary>「＋ 添加条件」下拉的选中值，始终为 null，选完即清空。</summary>
+    private string? _pendingColumn;
+
+    /// <summary>每加一条条件就 +1，用作下拉的 @key，强制它重建回占位状态。</summary>
+    private int _conditionAddTick;
+
+    /// <summary>界面上的一行筛选条件。</summary>
+    private sealed class FilterRow
+    {
+        public string Column { get; set; } = "EmpNo";
+        public string? Keyword { get; set; }
+    }
     private List<ManagedUserRowDto> _rows = new();
     private List<CustomerOptionDto> _catalog = new();
     private SaveManagedUserDto _edit = new();
@@ -621,9 +700,15 @@
         get
         {
             IEnumerable<ManagedUserRowDto> source = _rows;
-            var k = (_appliedKeyword ?? "").Trim();
-            if (k.Length > 0)
-                source = source.Where(x => MatchRow(x, _appliedColumn, k));
+            // 多条条件 AND 叠加：每条都要命中
+            foreach (var cond in _appliedConditions)
+            {
+                var k = (cond.Keyword ?? "").Trim();
+                if (k.Length == 0) continue;
+                var column = cond.Column;
+                source = source.Where(x => MatchRow(x, column, k));
+            }
+
             return source
                 .OrderByDescending(x => x.IsActive)
                 .ThenBy(x => x.EmpNo);
@@ -690,9 +775,20 @@
         }
     }
 
+    private bool ViewAllProjectsSwitch
+    {
+        get => IsAdminRole || _edit.ViewAllProjects;
+        set
+        {
+            if (IsAdminRole) { _edit.ViewAllProjects = true; return; }
+            _edit.ViewAllProjects = value;
+        }
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
+        await RestoreFilterMemory();
         var auth = await Auth.GetStoredAsync();
         if (!Auth.CanManageUsers(auth))
         {
@@ -758,6 +854,7 @@
                     ViewAllCustomers = isAdmin || legacyAll,
                     ViewAllPiCi = isAdmin || (p?.ViewAllPiCi ?? legacyAll),
                     ViewAllPacking = isAdmin || (p?.ViewAllPacking ?? legacyAll),
+                    ViewAllProjects = isAdmin || (p?.ViewAllProjects ?? false),
                     CanViewInvoiceKp = isAdmin || HasInvoiceKpVisible(appPerm),
                     Department = p?.Department,
                     Email = p?.Email,
@@ -815,6 +912,7 @@
             ViewAllCustomers = row.ViewAllCustomers,
             ViewAllPiCi = row.ViewAllPiCi,
             ViewAllPacking = row.ViewAllPacking,
+            ViewAllProjects = row.ViewAllProjects,
             CanViewInvoiceKp = row.CanViewInvoiceKp,
             Department = row.Department,
             Email = row.Email,
@@ -840,6 +938,7 @@
             _edit.ViewAllCustomers = true;
             _edit.ViewAllPiCi = true;
             _edit.ViewAllPacking = true;
+            _edit.ViewAllProjects = true;
             _edit.CanViewInvoiceKp = true;
         }
         else if (AppRoles.IsLimitedModuleRole(role))
@@ -847,6 +946,7 @@
             _edit.ViewAllCustomers = false;
             _edit.ViewAllPiCi = false;
             _edit.ViewAllPacking = false;
+            _edit.ViewAllProjects = false;
             _edit.CanViewInvoiceKp = false;
         }
     }
@@ -1061,6 +1161,7 @@
             var viewAllCustomers = isAdminRole || (!isLimitedRole && _edit.ViewAllCustomers);
             var viewAllPiCi = isAdminRole || (!isLimitedRole && _edit.ViewAllPiCi);
             var viewAllPacking = isAdminRole || (!isLimitedRole && _edit.ViewAllPacking);
+            var viewAllProjects = isAdminRole || (!isLimitedRole && _edit.ViewAllProjects);
             var canInvoice = isAdminRole || (!isLimitedRole && _edit.CanViewInvoiceKp);
             var controls = BuildAppControls(role, canInvoice, _existingControls);
             var created = _edit.IsCreate;
@@ -1115,6 +1216,10 @@
                 }
             }
 
+            // 角色写进 CommonApi.dbo.CentralUsers 之后，同步本地映射表 T_ZYQD_Employee，
+            // 两张表必须一起变，否则业务列表 join 出来的岗位/身份还是旧的。
+            await Directory.UpsertEmployeeAsync(empNo, displayName, _edit.Department, role, _edit.IsActive);
+
             var (infoOk, infoMsg) = await UserInfo.SaveAsync(_edit.EmpNo, new ZyqdUserInformationDto
             {
                 Department = _edit.Department,
@@ -1124,6 +1229,7 @@
                 ViewAllCustomers = viewAllCustomers,
                 ViewAllPiCi = viewAllPiCi,
                 ViewAllPacking = viewAllPacking,
+                ViewAllProjects = viewAllProjects,
                 Signature = string.IsNullOrWhiteSpace(_edit.Signature) ? null : _edit.Signature.Trim(),
                 SignatureUrl = string.IsNullOrWhiteSpace(_edit.SignatureUrl) ? null : _edit.SignatureUrl.Trim(),
                 SignatureEn = string.IsNullOrWhiteSpace(_edit.SignatureEn) ? null : _edit.SignatureEn.Trim(),
@@ -1236,16 +1342,103 @@
 
     private void ApplyFilter()
     {
-        _appliedColumn = _filterColumn;
-        _appliedKeyword = _keyword ?? "";
+        _appliedConditions = ActiveConditions();
+        PersistFilterMemory();
     }
 
     private void ClearFilter()
     {
-        _filterColumn = "EmpNo";
-        _keyword = "";
-        _appliedColumn = "EmpNo";
-        _appliedKeyword = "";
+        // 只清条件值，保留已添加的条件框
+        foreach (var cond in _conditions) cond.Keyword = "";
+        _appliedConditions = [];
+        PersistFilterMemory();
+    }
+
+    private List<FilterRow> ActiveConditions()
+        => _conditions
+            .Where(c => !string.IsNullOrWhiteSpace(c.Keyword))
+            .Select(c => new FilterRow { Column = c.Column, Keyword = c.Keyword!.Trim() })
+            .ToList();
+
+    /// <summary>下次进入页面时恢复上次点「查询」的筛选条件。</summary>
+    private async Task RestoreFilterMemory()
+    {
+        var snap = await ListUiStateStore.TakeOrDefaultAsync(
+            LastListReturn, ListUiStateStore.Keys.Personnel);
+        if (snap is null) return;
+
+        var restored = ParseConditions(snap.Extra);
+        if (restored.Count == 0) return;
+
+        _conditions = restored;
+        _appliedConditions = ActiveConditions();
+    }
+
+    private void PersistFilterMemory()
+        => ListUiStateStore.Capture(LastListReturn, ListUiStateStore.Keys.Personnel, new PagedListUiState
+        {
+            Extra = SerializeConditions(_conditions),
+        });
+
+    /// <summary>条件之间 \u001e，字段/内容之间 \u001f。</summary>
+    private static string? SerializeConditions(List<FilterRow> rows)
+    {
+        var parts = rows
+            .Select(r => string.Join('\u001f', r.Column, r.Keyword?.Trim() ?? ""))
+            .ToList();
+        return parts.Count == 0 ? null : string.Join('\u001e', parts);
+    }
+
+    private static List<FilterRow> ParseConditions(string? text)
+    {
+        var list = new List<FilterRow>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+
+        foreach (var part in text.Split('\u001e'))
+        {
+            var kv = part.Split('\u001f');
+            if (kv.Length < 1) continue;
+            list.Add(new FilterRow
+            {
+                Column = string.IsNullOrWhiteSpace(kv[0]) ? "EmpNo" : kv[0],
+                Keyword = kv.Length > 1 ? kv[1] : ""
+            });
+        }
+        return list;
+    }
+
+    /// <summary>下拉选中一个字段 = 追加一行筛选框，输入框 label 就是字段名。</summary>
+    private void OnAddCondition(string? column)
+    {
+        _pendingColumn = null;
+        _conditionAddTick++;
+
+        if (string.IsNullOrWhiteSpace(column)) return;
+        if (IsColumnUsed(column)) return;
+
+        _conditions.Add(new FilterRow { Column = column });
+        // 增删条件后立即记住布局，不必等点查询
+        PersistFilterMemory();
+    }
+
+    /// <summary>删掉指定条件；只剩一条时不允许删。</summary>
+    private void RemoveCondition(FilterRow row)
+    {
+        if (_conditions.Count <= 1) return;
+        _conditions.Remove(row);
+        // 增删条件后立即记住布局，不必等点查询
+        PersistFilterMemory();
+    }
+
+    private bool IsColumnUsed(string column)
+        => _conditions.Any(c => string.Equals(c.Column, column, StringComparison.Ordinal));
+
+    private static string ColumnLabel(string column)
+    {
+        foreach (var field in FilterFields)
+            if (string.Equals(field.Key, column, StringComparison.Ordinal))
+                return field.Label;
+        return column;
     }
 
     private void OnKeywordKeyUp(KeyboardEventArgs e)

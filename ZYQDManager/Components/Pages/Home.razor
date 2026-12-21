@@ -7,34 +7,46 @@
 
 <div class="portal-page">
     <div class="portal-hero">
-        <MudText Typo="Typo.h5" Class="portal-title">遮阳管理系统</MudText>
-        <MudText Typo="Typo.body2" Class="portal-sub">选择要进入的功能模块</MudText>
+        <img src="logo.png" class="portal-logo" alt="logo"/>
+        <div class="portal-hero-text">
+            <MudText Typo="Typo.h5" Class="portal-title">遮阳管理系统</MudText>
+            <MudText Typo="Typo.body2" Class="portal-sub">选择要进入的功能模块</MudText>
+        </div>
     </div>
 
     @if (!_ready)
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4"/>
     }
-    else if (_entries.Count == 0)
+    else if (_groups.Count == 0)
     {
         <MudAlert Severity="Severity.Info">当前账号暂无可访问模块，请联系管理员。</MudAlert>
     }
     else
     {
-        <div class="portal-grid">
-            @foreach (var e in _entries)
-            {
-                <button type="button" class="portal-card" @onclick="@(() => Go(e.Href))">
-                    <span class="portal-card-icon" style="@($"background:{e.Color}22;color:{e.Color}")">
-                        <MudIcon Icon="@e.Icon" Size="Size.Large"/>
-                    </span>
-                    <span class="portal-card-title">@e.Title</span>
-                    <span class="portal-card-enter">
-                        <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small"/>
-                    </span>
-                </button>
-            }
-        </div>
+        @foreach (var g in _groups)
+        {
+            <section class="portal-group">
+                <div class="portal-group-title" style="@($"color:{g.Color}")">@g.Title</div>
+                <div class="portal-grid">
+                    @foreach (var e in g.Items)
+                    {
+                        <button type="button"
+                                class="portal-card"
+                                style="@($"border-color:{g.Color}")"
+                                @onclick="@(() => Go(e.Href))">
+                            <span class="portal-card-icon" style="@($"background:{e.Color}22;color:{e.Color}")">
+                                <MudIcon Icon="@e.Icon" Size="Size.Large"/>
+                            </span>
+                            <span class="portal-card-title">@e.Title</span>
+                            <span class="portal-card-enter">
+                                <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small"/>
+                            </span>
+                        </button>
+                    }
+                </div>
+            </section>
+        }
     }
 </div>
 
@@ -52,18 +64,61 @@
             radial-gradient(900px 360px at 90% 0%, #e8f5e9 0%, transparent 50%),
             #f7f8fa;
     }
-    .portal-hero { margin: 0 0 20px; }
-    .portal-title { font-weight: 700; color: #1a237e; letter-spacing: 0.02em; }
-    .portal-sub { color: #607d8b; margin-top: 4px; }
+    /* logo 与文字块整体垂直居中；文字块内部标题和灰色说明按基线（底部）对齐 */
+    .portal-hero {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 0 0 20px;
+    }
+    .portal-hero-text {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+    }
+    .portal-title { font-weight: 700; color: #1a237e; letter-spacing: 0.02em; margin: 0; }
+    .portal-sub { color: #607d8b; margin: 0; }
+    /* 标题左侧 logo：比 h5 标题（24px）略大一点 */
+    .portal-logo {
+        flex: 0 0 auto;
+        width: 38px;
+        height: 38px;
+        object-fit: contain;
+        margin-right: 4px;
+    }
+
+    /* 分组：只加一行分类标题，卡片本身沿用原来的样式，仅边框换成分类色 */
+    .portal-group { margin: 0 0 22px; }
+    .portal-group-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        margin: 0 0 10px;
+    }
+    /* 标题右侧拉到行尾的细横线，颜色跟随分类色 */
+    .portal-group-title::after {
+        content: "";
+        flex: 1 1 auto;
+        height: 2px;
+        background: currentColor;
+        opacity: 0.4;
+    }
+
     .portal-grid {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 14px;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 12px;
     }
-    @@media (max-width: 1100px) {
+    @@media (max-width: 1400px) {
+        .portal-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @@media (max-width: 1000px) {
         .portal-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
-    @@media (max-width: 800px) {
+    @@media (max-width: 760px) {
         .portal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @@media (max-width: 520px) {
@@ -72,11 +127,11 @@
     .portal-card {
         display: flex;
         align-items: center;
-        gap: 14px;
-        min-height: 76px;
-        padding: 14px 16px;
-        border: 1px solid #e0e4ea;
-        border-radius: 10px;
+        gap: 10px;
+        min-height: 62px;
+        padding: 10px 12px;
+        border: 2px solid #e0e4ea;
+        border-radius: 8px;
         background: #fff;
         box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
         cursor: pointer;
@@ -85,7 +140,6 @@
         transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
     }
     .portal-card:hover {
-        border-color: #90caf9;
         box-shadow: 0 4px 14px rgba(25, 118, 210, 0.12);
         transform: translateY(-1px);
     }
@@ -94,10 +148,10 @@
         outline-offset: 2px;
     }
     .portal-card-icon {
-        flex: 0 0 48px;
-        width: 48px;
-        height: 48px;
-        border-radius: 10px;
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -105,12 +159,14 @@
     }
     .portal-card-title {
         flex: 1 1 auto;
-        font-size: 15px;
+        font-size: 14px;
         font-weight: 600;
         color: #263238;
         line-height: 1.3;
         text-align: left;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     .portal-card-enter {
         flex: 0 0 auto;
@@ -127,8 +183,30 @@
 </style>
 
 @code {
+    private sealed record PortalGroup(string Title, string Color, List<PortalEntry> Items);
+
+    /// <summary>
+    /// 首页分组：颜色只作用于分组标题和卡片边框，卡片内容与尺寸保持原样。
+    /// 未在此表登记的入口不显示，新增模块记得补到这里。
+    /// </summary>
+    private static readonly (string Title, string Color, string[] Keys)[] GroupDefs =
+    [
+        ("一、单据管理", "#e53935",
+            ["contract-pi", "contract-ci", "contract-bg", "contract-pk", "contract-base", "client-payment"]),
+        ("二、报价管理", "#f9a825",
+            ["quotation", "quotation-base"]),
+        ("三、项目管理", "#1e88e5",
+            ["project"]),
+        ("四、样品检验数据管理", "#9e9e9e",
+            ["sir"]),
+        ("五、开票管理", "#43a047",
+            ["invoice-kp"]),
+        ("六、人员管理", "#546e7a",
+            ["profile", "personnel"])
+    ];
+
     private bool _ready;
-    private List<PortalEntry> _entries = [];
+    private List<PortalGroup> _groups = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -137,7 +215,19 @@
         var canSeeProject = AppRoles.CanSeeProject(auth?.Role);
         var canInvoice = canSeeBusiness && Auth.IsPageVisible(auth, CentralApiOptions.InvoiceKpRoute);
         var canUsers = Auth.CanManageUsers(auth);
-        _entries = PortalEntries.FilterForUser(canSeeBusiness, canSeeProject, canInvoice, canUsers).ToList();
+
+        var entries = PortalEntries
+            .FilterForUser(canSeeBusiness, canSeeProject, canInvoice, canUsers)
+            .ToList();
+
+        _groups = GroupDefs
+            .Select(g => new PortalGroup(
+                g.Title,
+                g.Color,
+                entries.Where(e => g.Keys.Contains(e.Key)).ToList()))
+            .Where(g => g.Items.Count > 0)
+            .ToList();
+
         _ready = true;
     }
 
