@@ -109,6 +109,7 @@
                     {
                         <MudMenuItem Label="人员管理" Icon="@Icons.Material.Filled.ManageAccounts" Href="/personnel" Target="_blank"/>
                     }
+                    <MudMenuItem Label="修改密码" Icon="@Icons.Material.Filled.LockReset" OnClick="OpenChangePasswordAsync"/>
                     <MudDivider/>
                     <MudMenuItem Label="登出" Icon="@Icons.Material.Filled.Logout" OnClick="LogoutAsync"/>
                 </ChildContent>
@@ -563,6 +564,11 @@
             : "/login";
 
         Nav.NavigateTo(url, replace: true);
+    }
+
+    private async Task OpenChangePasswordAsync()
+    {
+        await ChangePasswordDialog.ShowAsync(DialogService);
     }
 
     private async Task LogoutAsync()

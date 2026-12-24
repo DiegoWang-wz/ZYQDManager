@@ -245,14 +245,16 @@
             <td colspan="3"><input class="msheet-input" placeholder="规格" value="@G(MotorDocKeys.Shaft)" @onchange='e => S(MotorDocKeys.Shaft, e)'/></td>
         </tr>
 
-        <tr><td colspan="5" class="msheet-subsec">电机引出电线规格 Power Cord</td></tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材型号 / 规格<span class="msheet-req">*</span></td>
-            <td colspan="3"><input class="msheet-input" placeholder="型号" value="@G(MotorDocKeys.Cord)" @onchange='e => S(MotorDocKeys.Cord, e)'/></td>
+            <td colspan="2" rowspan="6" class="msheet-label msheet-center">
+                电机引出电线规格<br/>Power Cord
+            </td>
+            <td class="msheet-label">线材型号 / 规格<span class="msheet-req">*</span></td>
+            <td colspan="2"><input class="msheet-input" placeholder="型号" value="@G(MotorDocKeys.Cord)" @onchange='e => S(MotorDocKeys.Cord, e)'/></td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材认证Cord Certified<span class="msheet-req">*</span></td>
-            <td colspan="3">
+            <td class="msheet-label">线材认证Cord Certified<span class="msheet-req">*</span></td>
+            <td colspan="2">
                 <div class="msheet-chk">
                     @foreach (var o in CordCerts)
                     {
@@ -263,8 +265,8 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材颜色Color<span class="msheet-req">*</span></td>
-            <td colspan="3">
+            <td class="msheet-label">线材颜色Color<span class="msheet-req">*</span></td>
+            <td colspan="2">
                 <div class="msheet-chk">
                     @foreach (var o in CordColors)
                     {
@@ -277,8 +279,8 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材类型Cord Type<span class="msheet-req">*</span></td>
-            <td colspan="3">
+            <td class="msheet-label">线材类型Cord Type<span class="msheet-req">*</span></td>
+            <td colspan="2">
                 <div class="msheet-chk">
                     @foreach (var o in CordTypes)
                     {
@@ -291,8 +293,8 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材是否带插头Cord plug<span class="msheet-req">*</span></td>
-            <td colspan="3">
+            <td class="msheet-label">线材是否带插头Cord plug<span class="msheet-req">*</span></td>
+            <td colspan="2">
                 <div class="msheet-chk">
                     @foreach (var o in CordPlugs)
                     {
@@ -305,8 +307,8 @@
             </td>
         </tr>
         <tr>
-            <td colspan="2" class="msheet-label">线材长度Cord Length<span class="msheet-req">*</span></td>
-            <td colspan="3">
+            <td class="msheet-label">线材长度Cord Length<span class="msheet-req">*</span></td>
+            <td colspan="2">
                 <div class="msheet-inline">
                     <input class="msheet-input msheet-boxed" style="max-width:110px" placeholder="长度" value="@G(MotorDocKeys.CordLength)" @onchange='e => S(MotorDocKeys.CordLength, e)'/>
                     <span class="msheet-unit">米 M</span>

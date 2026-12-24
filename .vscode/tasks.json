@@ -97,7 +97,7 @@
         "net9.0",
         "--no-self-contained",
         "-o",
-        "W:\\ZYQManger"
+        "W:\\ZYQDManger"
       ],
       "problemMatcher": "$msCompile",
       "group": "build",

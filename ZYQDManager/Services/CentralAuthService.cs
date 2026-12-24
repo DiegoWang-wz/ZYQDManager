@@ -222,7 +222,8 @@ public class CentralAuthService
         }
     }
 
-    public async Task<(bool Ok, string? Message)> ChangePasswordAsync(string newPassword, CancellationToken ct = default)
+    public async Task<(bool Ok, string? Message)> ChangePasswordAsync(
+        string oldPassword, string newPassword, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_api.BaseUrl))
             return (false, "未配置 CentralApi:BaseUrl");
@@ -236,7 +237,11 @@ public class CentralAuthService
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, path);
             req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", auth.Token);
-            req.Content = JsonContent.Create(new ChangePasswordRequestDto { NewPassword = newPassword });
+            req.Content = JsonContent.Create(new ChangePasswordRequestDto
+            {
+                OldPassword = oldPassword ?? "",
+                NewPassword = newPassword
+            });
             using var resp = await _http.SendAsync(req, ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
             if (string.IsNullOrWhiteSpace(body) || body.TrimStart().StartsWith('<'))

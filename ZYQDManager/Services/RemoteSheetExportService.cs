@@ -175,14 +175,21 @@ public class RemoteSheetExportService
             cells["E" + row] = extra.Packages[i].Qty;
         }
 
-        // 七、产品操作说明：模板 Row(61) 是章节标题，内容行从 Row(62) 起与 OperationRows 顺序一致
+        // 七、产品操作说明（及以下）：模板 Row(61) 是章节标题，内容行从 Row(62) 起与 OperationRows 顺序一致。
+        // 模板里这些行的行高被写死（多为 60 磅），长文本会被裁掉，按 C:E 合并格宽度估算行高撑开。
+        var rowHeights = new Dictionary<int, double>();
+        if (!approval)
+            rowHeights[Row(88)] = ExcelTemplateWriter.MeasureRowHeight(Field(extra, RemoteDocKeys.CustomizableFunctions));
+
         for (var i = 0; i < OperationRows.Length; i++)
         {
             var code = OperationRows[i].Code;
             if (code.Length == 0) continue;
             extra.Operations.TryGetValue(code, out var value);
             if (string.IsNullOrWhiteSpace(value)) continue;
-            cells["C" + Row(62 + i)] = value;
+            var row = Row(62 + i);
+            cells["C" + row] = value;
+            rowHeights[row] = ExcelTemplateWriter.MeasureRowHeight(value);
         }
 
         // 复选行：在模板原有的方框上打勾（值来自页面多选，逗号分隔）
@@ -237,7 +244,8 @@ public class RemoteSheetExportService
             }
         }
 
-        if (!ExcelTemplateWriter.TryFill(TemplatePath(fileName), cells, checks, appends, out var bytes))
+        var wrapRanges = new[] { "D9:E9", "D10:E10" };
+        if (!ExcelTemplateWriter.TryFill(TemplatePath(fileName), cells, checks, appends, null, rowHeights, out var bytes, wrapRanges))
             return null;
 
         // 配件 / 附件 / 包装的示意图：库里只存老站相对路径，导出时下载回来贴进模板
@@ -280,7 +288,8 @@ public class RemoteSheetExportService
 
                     // 格子内可用像素：列宽（字符数）≈ 7px/字 + 5px 边距；行高按 pt→px。
                     // 尺寸图那几格是 C:E 合并格，要按整块合并区域算，否则图只有一列宽。
-                    const double pad = 4;
+                    // 图片与单元格边框之间至少留 6px，避免贴边
+                    const double pad = 6;
                     var merged = ws.MergedRanges.FirstOrDefault(r => r.Contains(cell));
                     var firstCol = merged?.RangeAddress.FirstAddress.ColumnNumber ?? cell.Address.ColumnNumber;
                     var lastCol = merged?.RangeAddress.LastAddress.ColumnNumber ?? cell.Address.ColumnNumber;
@@ -306,9 +315,11 @@ public class RemoteSheetExportService
                     // 图片就退回原始大尺寸/尺寸异常，看起来像没贴上。
                     pic.Placement = XLPicturePlacement.FreeFloating;
                     pic.WithSize(w, h);
+                    // MoveTo 的偏移是相对单元格左上角的绝对距离，要按整格居中，
+                    // 不能按去掉 pad 后的可用区域算，否则图会偏左上、高度受限时贴住上边框
                     pic.MoveTo(cell,
-                        Math.Max(0, (int)Math.Round((cellW - w) / 2.0)),
-                        Math.Max(0, (int)Math.Round((cellH - h) / 2.0)));
+                        Math.Max(0, (int)Math.Round((rawW - w) / 2.0)),
+                        Math.Max(0, (int)Math.Round((rawH - h) / 2.0)));
                 }
                 catch (Exception ex)
                 {
@@ -319,8 +330,9 @@ public class RemoteSheetExportService
 
             using var output = new MemoryStream();
             wb.SaveAs(output);
+            var saved = XlsxWorksheetOrderFixer.Fix(output.ToArray());
             _logger.LogInformation("示意图：已嵌入 {Count} 张", pictures.Count);
-            return output.ToArray();
+            return saved;
         }
         catch (Exception ex)
         {

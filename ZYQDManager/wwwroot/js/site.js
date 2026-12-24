@@ -48,6 +48,11 @@ window.cpiOpenActiveDatePicker = function () {
 document.addEventListener("keydown", function (e) {
     if (e.key !== "Enter" && e.key !== "NumpadEnter") return;
     const t = e.target;
+    if (t instanceof HTMLTextAreaElement && t.classList.contains("cpi-po-ref")) {
+        // PO REF 是靠宽度自动折行，不是手敲换行；回车不插入换行，避免脏数据
+        e.preventDefault();
+        return;
+    }
     if (!(t instanceof HTMLInputElement)) return;
     if (!t.classList.contains("cpi-lookup")) return;
     e.preventDefault();
@@ -79,6 +84,31 @@ window.zyqdOpenTab = function (url) {
     if (!url) return;
     window.open(url, "_blank");
 };
+
+/** PI 的 PO REF 多行框：随内容自动增高，单行放不下时折到第二行并撑高所在行 */
+function fitCpiPoRefInput(el) {
+    if (!el || el.tagName !== "TEXTAREA") return;
+    el.style.height = "auto";
+    const border = el.offsetHeight - el.clientHeight;
+    el.style.height = Math.max(28, el.scrollHeight + border) + "px";
+}
+
+window.cpiFitPoRef = function (wrapSel) {
+    const root = wrapSel ? document.querySelector(wrapSel) : document;
+    if (!root) return;
+    root.querySelectorAll("textarea.cpi-po-ref").forEach(fitCpiPoRefInput);
+};
+
+document.addEventListener("input", function (e) {
+    const t = e.target;
+    if (t instanceof HTMLTextAreaElement && t.classList.contains("cpi-po-ref"))
+        fitCpiPoRefInput(t);
+}, true);
+
+window.addEventListener("resize", function () {
+    if (typeof window.cpiFitPoRef === "function")
+        window.cpiFitPoRef(".cpi-sheet-wrap");
+});
 
 window.cpiUnfreezeHeader = function (wrapSel) {
     const wrap = document.querySelector(wrapSel);

@@ -113,7 +113,7 @@ public class CotractPiExcelService
         Set(ws, 4, 1, main.BILL_TO_info1); Set(ws, 4, 10, main.INVOICE_NO);
         Set(ws, 5, 1, main.BILL_TO_info3); SetDate(ws, 5, 10, main.BILL_TO_DATE);
         Set(ws, 6, 1, main.BILL_TO_info4);
-        Set(ws, 7, 1, main.SHIP_TO_info1); SetText(ws, 6, 10, main.BILL_TO_PO_REF);
+        Set(ws, 7, 1, main.SHIP_TO_info1); SetPoRef(ws, 6, main.BILL_TO_PO_REF);
         Set(ws, 8, 1, main.SHIP_TO_info3);
         Set(ws, 9, 1, main.SHIP_TO_info4); Set(ws, 9, 9, main.BILL_TO_FOB);
 
@@ -179,7 +179,7 @@ public class CotractPiExcelService
         Set(ws, 5, 1, main.BILL_TO_info1); Set(ws, 5, 10, main.INVOICE_NO);
         Set(ws, 6, 1, main.BILL_TO_info3); SetDate(ws, 6, 10, main.BILL_TO_DATE);
         Set(ws, 7, 1, main.BILL_TO_info4);
-        Set(ws, 8, 1, main.SHIP_TO_info1); SetText(ws, 7, 10, main.BILL_TO_PO_REF);
+        Set(ws, 8, 1, main.SHIP_TO_info1); SetPoRef(ws, 7, main.BILL_TO_PO_REF);
         Set(ws, 9, 1, main.SHIP_TO_info3);
         Set(ws, 10, 1, main.SHIP_TO_info4); Set(ws, 10, 9, main.BILL_TO_FOB);
 
@@ -622,6 +622,74 @@ public class CotractPiExcelService
         var cell = ws.Cell(npoiRow + 1, npoiCol + 1);
         cell.Style.NumberFormat.Format = "@";
         cell.SetValue((value ?? "").Trim());
+    }
+
+    /// <summary>
+    /// PO REF（K:M 合并格）：强制文本写入，单行放不下时自动折到第二行并按行数撑高所在行。
+    /// </summary>
+    private static void SetPoRef(IXLWorksheet ws, int npoiRow, string? value)
+    {
+        var excelRow = npoiRow + 1;
+        var cell = ws.Cell(excelRow, 11);
+        var text = (value ?? "").Trim();
+        cell.Style.NumberFormat.Format = "@";
+        cell.SetValue(text);
+        if (text.Length == 0)
+            return;
+
+        var range = cell.IsMerged() ? cell.MergedRange() : null;
+        var firstCol = range?.FirstColumn().ColumnNumber() ?? 11;
+        var lastCol = range?.LastColumn().ColumnNumber() ?? 11;
+        var widthUnits = 0d;
+        for (var c = firstCol; c <= lastCol; c++)
+            widthUnits += ws.Column(c).Width;
+
+        var lines = EstimatePoRefLines(text, widthUnits, cell.Style.Font.FontSize);
+        if (lines <= 1)
+            return;
+
+        // 只有确实折行才改对齐与行高，短 PO 保持模板原样
+        cell.Style.Alignment.WrapText = true;
+        cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+        var needed = lines * (cell.Style.Font.FontSize * 1.35) + 3;
+        var row = ws.Row(excelRow);
+        if (row.Height < needed)
+            row.Height = Math.Min(needed, 120);
+    }
+
+    /// <summary>按 K:M 合并宽度估算 PO REF 占几行（8pt 字体下 1 列宽约 7px）。</summary>
+    private static int EstimatePoRefLines(string text, double widthUnits, double fontSize)
+    {
+        var availablePx = Math.Max(20d, widthUnits * 7d - 8d);
+        var scale = fontSize > 0 ? fontSize / 8d : 1d;
+        var total = 0;
+        foreach (var segment in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            var linePx = 0d;
+            var lines = 1;
+            foreach (var ch in segment)
+            {
+                double chPx;
+                if (ch >= 0x2E80) chPx = 11d;                 // 中文/全角
+                else if (ch == ' ' || ch == ',' || ch == ';' || ch == '/' || ch == '|') chPx = 3d;
+                else if (char.IsUpper(ch) || char.IsDigit(ch)) chPx = 6d;
+                else chPx = 5d;
+                chPx *= scale;
+
+                if (linePx + chPx > availablePx)
+                {
+                    lines++;
+                    linePx = chPx;
+                }
+                else
+                {
+                    linePx += chPx;
+                }
+            }
+            total += lines;
+        }
+        return Math.Max(1, total);
     }
 
     /// <summary>

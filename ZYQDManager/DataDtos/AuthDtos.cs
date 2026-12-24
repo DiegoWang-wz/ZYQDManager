@@ -227,6 +227,7 @@ public sealed class ResetPasswordRequestDto
 
 public sealed class ChangePasswordRequestDto
 {
+    public string OldPassword { get; set; } = "";
     public string NewPassword { get; set; } = "";
 }
 

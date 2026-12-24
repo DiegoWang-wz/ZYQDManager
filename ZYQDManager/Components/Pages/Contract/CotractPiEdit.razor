@@ -143,7 +143,7 @@
                 </td>
                 <td colspan="4" class="cpi-label">PO REF.:</td>
                 <td colspan="6">
-                    <input class="cpi-cell cpi-edit" placeholder="采购订单参考值（可空）" @bind="_header.BILL_TO_PO_REF" @bind:event="oninput"/>
+                    <textarea rows="1" class="cpi-cell cpi-edit cpi-po-ref" placeholder="采购订单参考值（可空）" @bind="_header.BILL_TO_PO_REF" @bind:event="oninput"></textarea>
                 </td>
             </tr>
             <tr class="cpi-stick cpi-stick-9">
@@ -703,6 +703,21 @@
         color: #c0c4cc;
         font-weight: 400;
     }
+    /* PO REF：单行放不下时自动折到第二行，高度随内容增长（见 site.js fitCpiPoRef） */
+    .cpi-cell.cpi-edit.cpi-po-ref {
+        display: block;
+        height: auto;
+        min-height: 28px;
+        padding: 4px 4px;
+        line-height: 1.35;
+        font-family: inherit;
+        resize: none;
+        overflow: hidden;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        field-sizing: content;
+    }
     .cpi-cell.cpi-edit:focus {
         outline: none;
         border-color: #409eff !important;
@@ -1050,12 +1065,21 @@
             _unfreezeAfterRender = true;
     }
 
+    private string? _lastFitPo;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_freeze && !_unfreezeAfterRender)
-            return;
         try
         {
+            // PO REF 多行框按内容重新测高（加载/保存后值变了也要重算），再处理冻结表头
+            var po = _header.BILL_TO_PO_REF;
+            if (firstRender || !string.Equals(po, _lastFitPo, StringComparison.Ordinal))
+            {
+                _lastFitPo = po;
+                await JS.InvokeVoidAsync("cpiFitPoRef", ".cpi-sheet-wrap");
+            }
+            if (!_freeze && !_unfreezeAfterRender)
+                return;
             if (_freeze)
                 await JS.InvokeVoidAsync("cpiFreezeHeader", ".cpi-sheet-wrap");
             else

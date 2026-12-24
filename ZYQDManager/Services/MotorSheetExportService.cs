@@ -22,13 +22,21 @@ public class MotorSheetExportService
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<MotorSheetExportService> _logger;
     private readonly SqlServerDbContext _db;
+    private readonly IHttpClientFactory _httpFactory;
+    private readonly string _imageBase;
 
     public MotorSheetExportService(
-        IWebHostEnvironment env, ILogger<MotorSheetExportService> logger, SqlServerDbContext db)
+        IWebHostEnvironment env,
+        ILogger<MotorSheetExportService> logger,
+        SqlServerDbContext db,
+        IHttpClientFactory httpFactory,
+        IOptions<LegacyFilesOptions> legacyFiles)
     {
         _env = env;
         _logger = logger;
         _db = db;
+        _httpFactory = httpFactory;
+        _imageBase = legacyFiles.Value.ResolvedBaseUrl();
     }
 
     /// <summary>工号 → 姓名（员工表）。业务表只存工号，导出时补姓名。</summary>
@@ -175,14 +183,21 @@ public class MotorSheetExportService
             cells["E" + row] = extra.Packages[i].Qty;
         }
 
-        // 七、产品操作说明：OperationRows 与模板小节逐行对齐（规格书 108~138）
+        // 七、产品操作说明（及以下）：OperationRows 与模板小节逐行对齐（规格书 108~138）。
+        // 模板里这些行的行高被写死（多为 60 磅），长文本会被裁掉，按 C:E 合并格宽度估算行高撑开。
+        var rowHeights = new Dictionary<int, double>();
+        if (!approval)
+            rowHeights[Row(107)] = ExcelTemplateWriter.MeasureRowHeight(Field(extra, MotorDocKeys.CustomizableFunctions));
+
         for (var i = 0; i < OperationRows.Length; i++)
         {
             var code = OperationRows[i].Code;
             if (code.Length == 0) continue;
             extra.Operations.TryGetValue(code, out var value);
             if (string.IsNullOrWhiteSpace(value)) continue;
-            cells["C" + Row(75 + i)] = value;
+            var row = Row(75 + i);
+            cells["C" + row] = value;
+            rowHeights[row] = ExcelTemplateWriter.MeasureRowHeight(value);
         }
 
         var checks = new Dictionary<string, string?>
@@ -245,9 +260,195 @@ public class MotorSheetExportService
             }
         }
 
-        return ExcelTemplateWriter.TryFill(TemplatePath(fileName), cells, checks, appends, out var bytes)
-            ? bytes
-            : null;
+        // 表头值格（产品名称 / 产品型号）模板未合并 D:E 也没开换行，长文本会溢出被裁；
+        // 交给 TryFill 在文本超出单列宽度时自动合并 D:E + 换行 + 撑高行高。
+        var wrapRanges = new[] { "D9:E9", "D10:E10" };
+        if (!ExcelTemplateWriter.TryFill(TemplatePath(fileName), cells, checks, appends, null, rowHeights, out var bytes, wrapRanges))
+            return null;
+
+        // 配件 / 附件 / 包装 / 尺寸图的示意图：库里只存老站相对路径，导出时下载回来贴进模板
+        var pictures = BuildPictures(extra, paramStart);
+        if (pictures.Count > 0)
+            bytes = AddPictures(bytes, pictures);
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// 贴示意图：与遥控器单据导出同一条路 —— 用 ClosedXML 打开已填好的工作簿，
+    /// <c>AddPicture</c> 后按单元格大小等比缩放、居中放进「示意图」格，再存回去。
+    /// </summary>
+    private byte[] AddPictures(byte[] xlsx, IReadOnlyList<SheetPicture> pictures)
+    {
+        try
+        {
+            using var input = new MemoryStream(xlsx, writable: false);
+            using var wb = new XLWorkbook(input);
+            var ws = wb.Worksheets.First();
+
+            foreach (var picture in pictures)
+            {
+                if (picture.Data.Length == 0) continue;
+
+                try
+                {
+                    var cell = ws.Cell(picture.CellReference);
+                    using var ms = new MemoryStream(picture.Data, writable: false);
+                    var format = DetectPictureFormat(picture.Data);
+                    var name = "pk_" + Guid.NewGuid().ToString("N")[..8];
+                    var pic = format == XLPictureFormat.Unknown
+                        ? ws.AddPicture(ms, name)
+                        : ws.AddPicture(ms, format, name);
+
+                    // 格子内可用像素：列宽（字符数）≈ 7px/字 + 5px 边距；行高按 pt→px。
+                    // 尺寸图那几格是 C:E 合并格，要按整块合并区域算，否则图只有一列宽。
+                    // 图片与单元格边框之间至少留 6px，避免贴边
+                    const double pad = 6;
+                    var merged = ws.MergedRanges.FirstOrDefault(r => r.Contains(cell));
+                    var firstCol = merged?.RangeAddress.FirstAddress.ColumnNumber ?? cell.Address.ColumnNumber;
+                    var lastCol = merged?.RangeAddress.LastAddress.ColumnNumber ?? cell.Address.ColumnNumber;
+                    var firstRow = merged?.RangeAddress.FirstAddress.RowNumber ?? cell.Address.RowNumber;
+                    var lastRow = merged?.RangeAddress.LastAddress.RowNumber ?? cell.Address.RowNumber;
+
+                    var rawW = 0.0;
+                    for (var c = firstCol; c <= lastCol; c++) rawW += ws.Column(c).Width * 7 + 5;
+
+                    var rawH = 0.0;
+                    for (var r = firstRow; r <= lastRow; r++) rawH += ws.Row(r).Height * 96.0 / 72.0;
+
+                    var cellW = Math.Max(16, rawW - pad * 2);
+                    var cellH = Math.Max(16, rawH - pad * 2);
+                    var imgW = Math.Max(1.0, pic.OriginalWidth);
+                    var imgH = Math.Max(1.0, pic.OriginalHeight);
+                    var scale = Math.Min(1.0, Math.Min(cellW / imgW, cellH / imgH));
+                    var w = Math.Max(1, (int)Math.Round(imgW * scale));
+                    var h = Math.Max(1, (int)Math.Round(imgH * scale));
+
+                    // 先设自由浮动再改尺寸：ClosedXML 默认的 MoveAndSize 不允许 SetSize
+                    pic.Placement = XLPicturePlacement.FreeFloating;
+                    pic.WithSize(w, h);
+                    // MoveTo 的偏移是相对单元格左上角的绝对距离，要按整格居中，
+                    // 不能按去掉 pad 后的可用区域算，否则图会偏左上、高度受限时贴住上边框
+                    pic.MoveTo(cell,
+                        Math.Max(0, (int)Math.Round((rawW - w) / 2.0)),
+                        Math.Max(0, (int)Math.Round((rawH - h) / 2.0)));
+                }
+                catch (Exception ex)
+                {
+                    // 单张图坏掉不影响整份导出
+                    _logger.LogWarning("电机单据示意图贴图失败：{Cell} {Error}", picture.CellReference, ex.Message);
+                }
+            }
+
+            using var output = new MemoryStream();
+            wb.SaveAs(output);
+            var saved = XlsxWorksheetOrderFixer.Fix(output.ToArray());
+            _logger.LogInformation("电机单据示意图：已嵌入 {Count} 张", pictures.Count);
+            return saved;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("电机单据示意图嵌入失败：{Error}", ex.Message);
+            return xlsx;
+        }
+    }
+
+    private static XLPictureFormat DetectPictureFormat(byte[] bytes)
+    {
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8) return XLPictureFormat.Jpeg;
+        if (bytes.Length >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
+            return XLPictureFormat.Png;
+        if (bytes.Length >= 3 && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) return XLPictureFormat.Gif;
+        if (bytes.Length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4D) return XLPictureFormat.Bmp;
+        return XLPictureFormat.Unknown;
+    }
+
+    /// <summary>要贴到某个单元格上的一张示意图。</summary>
+    private sealed record SheetPicture(string CellReference, byte[] Data);
+
+    /// <summary>
+    /// 配件 / 附件 / 包装 / 尺寸图的示意图存在 3.240 老站（库里只存 /Img/... 相对路径），
+    /// 导出时下载回来贴到模板对应的格子上：配件与附件在 D 列、包装在 B 列、
+    /// 外形尺寸图与电控系统图在 C 列（C:E 合并格）。
+    /// 下载失败的格子留空，不影响整份导出。
+    /// </summary>
+    private IReadOnlyList<SheetPicture> BuildPictures(MotorDocExtra extra, int paramStart)
+    {
+        int Row(int offset) => paramStart + offset;
+        var slots = new List<(string Cell, string? Path)>();
+
+        for (var i = 0; i < extra.Accessories.Count && i < 4; i++)
+            slots.Add(("D" + Row(51 + i), extra.Accessories[i].Photo));
+
+        for (var i = 0; i < extra.Attachments.Count && i < 3; i++)
+            slots.Add(("D" + Row(62 + i), extra.Attachments[i].Photo));
+
+        for (var i = 0; i < extra.Packages.Count && i < 5; i++)
+            slots.Add(("B" + Row(68 + i), extra.Packages[i].Drawing));
+
+        // 四、产品尺寸图：外形尺寸图 / 电控系统图，两格都是 C:E 合并格（标签在 A:B）
+        slots.Add(("C" + Row(57), Field(extra, MotorDocKeys.OverallDrawing)));
+        slots.Add(("C" + Row(58), Field(extra, MotorDocKeys.ControlDiagram)));
+
+        var wanted = slots.Where(x => !LegacyFileUrl.IsBlankOrPlaceholder(x.Path)).ToList();
+        _logger.LogInformation("电机单据示意图：模板位置 {Slots} 个，有图片 {Wanted} 个", slots.Count, wanted.Count);
+        if (wanted.Count == 0) return [];
+
+        var http = _httpFactory.CreateClient("LegacyFiles");
+        var cache = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<SheetPicture>(wanted.Count);
+
+        foreach (var (cell, path) in wanted)
+        {
+            var url = LegacyFileUrl.Resolve(path, _imageBase);
+            if (url.Length == 0) continue;
+
+            if (!cache.TryGetValue(url, out var data))
+            {
+                data = DownloadImage(http, url);
+                cache[url] = data;
+                if (data is null) _logger.LogWarning("电机单据示意图下载失败：{Url}", url);
+            }
+
+            if (data is { Length: > 0 }) result.Add(new SheetPicture(cell, data));
+        }
+
+        _logger.LogInformation("电机单据示意图：成功下载 {Ok} 张", result.Count);
+        return result;
+    }
+
+    /// <summary>
+    /// 同步下载：导出是同步的（Blazor 事件里直接调用），
+    /// 这里丢到线程池里等结果，避免在 UI 同步上下文上原地阻塞。
+    /// </summary>
+    private static byte[]? DownloadImage(HttpClient http, string url)
+    {
+        try
+        {
+            return Task.Run(async () =>
+            {
+                using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                if (!resp.IsSuccessStatusCode) return null;
+                if (resp.Content.Headers.ContentLength is > 8 * 1024 * 1024) return null;
+
+                var data = await resp.Content.ReadAsByteArrayAsync();
+                return LooksLikeImage(data) ? data : null;
+            }).GetAwaiter().GetResult();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool LooksLikeImage(byte[] data)
+    {
+        if (data.Length < 12) return false;
+        if (data[0] == 0xFF && data[1] == 0xD8) return true;
+        if (data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47) return true;
+        if (data[0] == 0x47 && data[1] == 0x49 && data[2] == 0x46) return true;
+        if (data[0] == 0x42 && data[1] == 0x4D) return true;
+        return false;
     }
 
     /// <summary>模板不可用时的兜底：从零构建规格书（不含模板版式）。</summary>
