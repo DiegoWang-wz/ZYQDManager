@@ -40,10 +40,9 @@ public class CotractPiExcelService
         var company = CotractPiCompanyInfo.For(companyType, currencyUnit);
         var english = type == "JS";
 
-        if (english)
-            FillEnglish(ws, main, rows, curr, company);
-        else
-            FillChinese(ws, main, rows, curr, company);
+        var blocks = english
+            ? FillEnglish(ws, main, rows, curr, company)
+            : FillChinese(ws, main, rows, curr, company);
 
         ApplyInvoiceTitle(ws, english, main.var6);
 
@@ -53,6 +52,7 @@ public class CotractPiExcelService
         WriteCompletion(ws, rows);
         OmitEmptyRemarkRow(ws, extra, english, main, rows);
         ApplyPrintLayout(ws);
+        AddBlockPageBreaks(ws, blocks);
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
@@ -106,10 +106,11 @@ public class CotractPiExcelService
         throw new FileNotFoundException("未找到 PI 模板，请确认文件在 wwwroot/Templates/" + name);
     }
 
-    private void FillEnglish(
+    private List<(int Start, int End)> FillEnglish(
         IXLWorksheet ws, ZyqdCotractPiModel main, List<ZyqdCotractPiModel> rows,
         string curr, CotractPiCompanyInfo company)
     {
+        var blocks = new List<(int Start, int End)>();
         Set(ws, 4, 1, main.BILL_TO_info1); Set(ws, 4, 10, main.INVOICE_NO);
         Set(ws, 5, 1, main.BILL_TO_info3); SetDate(ws, 5, 10, main.BILL_TO_DATE);
         Set(ws, 6, 1, main.BILL_TO_info4);
@@ -125,6 +126,7 @@ public class CotractPiExcelService
         for (var i = 0; i < rows.Count; i++)
         {
             // 报关 PI / 客户 CI：第一条来源 PI 写在表头行，后续分组才插单独一行
+            var unitStart = 0;
             var group = groups.FirstOrDefault(g => g.Index == i);
             if (group.Pi is { Length: > 0 })
             {
@@ -137,12 +139,14 @@ public class CotractPiExcelService
                     var piRow = 12 + 6 * i + shift;
                     ws.Row(piRow - 1).InsertRowsBelow(1);
                     WriteSourcePiRow(ws, piRow, piRow + 1, group.Pi);
+                    unitStart = piRow;
                     shift++;
                 }
             }
 
             var item = rows[i];
             var r = 11 + 6 * i + shift;
+            if (unitStart == 0) unitStart = r + 1;
             Set(ws, r, 2, item.materiaCust);
             Set(ws, r, 8, FmtQty(item.qty));
             Set(ws, r, 9, item.var7);
@@ -155,6 +159,8 @@ public class CotractPiExcelService
             WriteSpecsLine(ws, r + 3, item, last);
             Set(ws, r + 4, 2, item.materiaPowered);
             Set(ws, r + 5, 2, item.Notes);
+            blocks.Add((unitStart, r + 6));
+
         }
 
         Set(ws, 17 + extra, 0, main.var4);
@@ -170,12 +176,14 @@ public class CotractPiExcelService
         WritePaymentBlockEnglish(ws, 20 + extra, 21 + extra, main, curr);
         WriteBankBlockEnglish(ws, extra, company, main.email);
         SetDate(ws, 28 + extra, 11, main.var5);
+        return blocks;
     }
 
-    private void FillChinese(
+    private List<(int Start, int End)> FillChinese(
         IXLWorksheet ws, ZyqdCotractPiModel main, List<ZyqdCotractPiModel> rows,
         string curr, CotractPiCompanyInfo company)
     {
+        var blocks = new List<(int Start, int End)>();
         Set(ws, 5, 1, main.BILL_TO_info1); Set(ws, 5, 10, main.INVOICE_NO);
         Set(ws, 6, 1, main.BILL_TO_info3); SetDate(ws, 6, 10, main.BILL_TO_DATE);
         Set(ws, 7, 1, main.BILL_TO_info4);
@@ -191,6 +199,7 @@ public class CotractPiExcelService
         for (var i = 0; i < rows.Count; i++)
         {
             // 报关 PI / 客户 CI：第一条来源 PI 写在表头行，后续分组才插单独一行
+            var unitStart = 0;
             var group = groups.FirstOrDefault(g => g.Index == i);
             if (group.Pi is { Length: > 0 })
             {
@@ -203,12 +212,14 @@ public class CotractPiExcelService
                     var piRow = 13 + 6 * i + shift;
                     ws.Row(piRow - 1).InsertRowsBelow(1);
                     WriteSourcePiRow(ws, piRow, piRow + 1, group.Pi);
+                    unitStart = piRow;
                     shift++;
                 }
             }
 
             var item = rows[i];
             var r = 12 + 6 * i + shift;
+            if (unitStart == 0) unitStart = r + 1;
             Set(ws, r, 2, item.materiaCust);
             Set(ws, r, 8, FmtQty(item.qty));
             Set(ws, r, 9, item.var7);
@@ -221,6 +232,8 @@ public class CotractPiExcelService
             WriteSpecsLine(ws, r + 3, item, last);
             Set(ws, r + 4, 2, item.materiaPowered);
             Set(ws, r + 5, 2, item.Notes);
+            blocks.Add((unitStart, r + 6));
+
         }
 
         Set(ws, 18 + extra, 0, main.var4);
@@ -236,6 +249,7 @@ public class CotractPiExcelService
         WritePaymentBlockChinese(ws, 21 + extra, 22 + extra, main, curr);
         WriteBankBlockChinese(ws, extra, company, main.email);
         SetDate(ws, 31 + extra, 11, main.var5);
+        return blocks;
     }
 
     private const string BankFullNameNote = "NOTE: OUR FULL UNABBREVIATED NAME MUST APPEAR IN THE WIRE PAPERWORK.";
@@ -531,6 +545,186 @@ public class CotractPiExcelService
         page.Margins.Top = 0.5;
         page.Margins.Bottom = 0.5;
         page.CenterHorizontally = true;
+    }
+
+    /// <summary>A4 纸宽高（磅），用于估算「适应一页宽」后每页能容纳的行高。</summary>
+    private const double PaperWidthPt = 595.3;
+    private const double PaperHeightPt = 841.9;
+    /// <summary>ClosedXML 列宽换算成磅：去 padding 后的列宽 × 5.8 磅。</summary>
+    private const double PtPerColumnWidth = 5.8;
+    private const double ColumnWidthPadding = 0.710625;
+    /// <summary>分页容量留一点余量，避免估算略大时 LibreOffice 自动分页又把明细块切开。</summary>
+    private const double PageCapacitySafety = 0.985;
+
+    private static int LastTableColumn(IXLWorksheet ws)
+    {
+        var lastCol = ws.LastColumnUsed()?.ColumnNumber() ?? 13;
+        foreach (var area in ws.PageSetup.PrintAreas)
+            lastCol = Math.Max(lastCol, area.RangeAddress.LastAddress.ColumnNumber);
+        return lastCol;
+    }
+
+    private static double EstimatePageCapacity(IXLWorksheet ws)
+    {
+        var page = ws.PageSetup;
+        var printableWidth = PaperWidthPt - (page.Margins.Left + page.Margins.Right) * 72.0;
+        var printableHeight = PaperHeightPt - (page.Margins.Top + page.Margins.Bottom) * 72.0;
+        if (printableWidth <= 0 || printableHeight <= 0)
+            return 0;
+
+        var lastCol = LastTableColumn(ws);
+
+        var totalWidth = 0.0;
+        for (var c = 1; c <= lastCol; c++)
+            totalWidth += (ws.Column(c).Width + ColumnWidthPadding) * PtPerColumnWidth;
+        if (totalWidth <= 0)
+            return 0;
+
+        var scale = Math.Min(1.0, printableWidth / totalWidth);
+        if (scale <= 0)
+            return 0;
+        return printableHeight / scale * PageCapacitySafety;
+    }
+
+    /// <summary>
+    /// 按「表头+首条明细 / 每条明细（含来源 PI 行）/ 页脚」插入手动分页符：
+    /// 一页放不下整块就推到下一页，避免一条明细的 6 行（含 A 列序号纵向合并格）被页边界切成两半。
+    /// 分页边界处补齐缺失的上下横线，让两页各自有一条完整的表格边线，减少割裂感。
+    /// </summary>
+    private static void AddBlockPageBreaks(IXLWorksheet ws, List<(int Start, int End)> detailBlocks)
+    {
+        if (detailBlocks.Count == 0)
+            return;
+        var capacity = EstimatePageCapacity(ws);
+        if (capacity <= 0)
+            return;
+
+        var lastRow = ws.LastRowUsed()?.RowNumber() ?? 0;
+        foreach (var area in ws.PageSetup.PrintAreas)
+            lastRow = Math.Max(lastRow, area.RangeAddress.LastAddress.RowNumber);
+        if (lastRow <= 0)
+            return;
+
+        var units = new List<(int Start, int End)>
+        {
+            // 表头（公司抬头 + BILL TO/SHIP TO + 表头行）与首条明细绑定，避免表头单独留在页尾
+            (1, detailBlocks[0].End)
+        };
+        for (var i = 1; i < detailBlocks.Count; i++)
+            units.Add(detailBlocks[i]);
+
+        var footerStart = detailBlocks[^1].End + 1;
+        if (footerStart <= lastRow)
+            units.Add((footerStart, lastRow));
+
+        var used = 0.0;
+        var pageHasContent = false;
+        var breaks = new List<int>();
+        foreach (var (start, end) in units)
+        {
+            var height = BlockHeight(ws, start, end);
+            if (pageHasContent && used + height > capacity)
+            {
+                var breakRow = start - 1;
+                ws.PageSetup.AddHorizontalPageBreak(breakRow);
+                breaks.Add(breakRow);
+                used = 0;
+                pageHasContent = false;
+            }
+            used += height;
+            pageHasContent = true;
+        }
+
+        if (breaks.Count > 0)
+            CompleteBreakBorders(ws, breaks, lastRow);
+    }
+
+    /// <summary>
+    /// 分页边界补线：上一页最后一行补满下边框，下一页第一行补满上边框。
+    /// 模板明细的中间行只有 C:H 合并格画了上边框，其余列靠上一行的下边框承接；
+    /// 分到页边界时这些列就会缺线，这里按同行已有边框的线型/颜色补齐整行（A–M）。
+    /// </summary>
+    private static void CompleteBreakBorders(IXLWorksheet ws, IReadOnlyList<int> breaks, int lastRow)
+    {
+        var lastCol = LastTableColumn(ws);
+        foreach (var breakRow in breaks)
+        {
+            if (breakRow >= 1 && breakRow <= lastRow)
+                EnsureRowEdgeBorder(ws, breakRow, lastCol, top: false);
+            var next = breakRow + 1;
+            if (next >= 1 && next <= lastRow)
+                EnsureRowEdgeBorder(ws, next, lastCol, top: true);
+        }
+    }
+
+    private static void EnsureRowEdgeBorder(IXLWorksheet ws, int row, int lastCol, bool top)
+    {
+        // 线型/颜色取同行已有边线（模板边线为浅灰主题色），没有再用默认细线
+        var refStyle = XLBorderStyleValues.Thin;
+        XLColor? refColor = null;
+        for (var c = 1; c <= lastCol; c++)
+        {
+            var border = ws.Cell(row, c).Style.Border;
+            var style = top ? border.TopBorder : border.BottomBorder;
+            if (style == XLBorderStyleValues.None)
+                continue;
+            refStyle = style;
+            refColor = top ? border.TopBorderColor : border.BottomBorderColor;
+            break;
+        }
+        refColor ??= XLColor.FromTheme(XLThemeColor.Background1, -0.34998626667073579);
+
+        var handled = new HashSet<int>();
+        for (var c = 1; c <= lastCol; c++)
+        {
+            var cell = ws.Cell(row, c);
+            if (cell.IsMerged())
+            {
+                var range = cell.MergedRange();
+                if (row < range.FirstRow().RowNumber() || row > range.LastRow().RowNumber())
+                    continue;
+                var first = range.FirstColumn().ColumnNumber();
+                var last = Math.Min(lastCol, range.LastColumn().ColumnNumber());
+                for (var cc = Math.Max(1, first); cc <= last; cc++)
+                {
+                    if (!handled.Add(cc)) continue;
+                    ApplyRowEdgeBorder(ws.Cell(row, cc), top, refStyle, refColor);
+                }
+                continue;
+            }
+            if (!handled.Add(c)) continue;
+            ApplyRowEdgeBorder(cell, top, refStyle, refColor);
+        }
+    }
+
+    private static void ApplyRowEdgeBorder(IXLCell cell, bool top, XLBorderStyleValues style, XLColor color)
+    {
+        if (top)
+        {
+            if (cell.Style.Border.TopBorder != XLBorderStyleValues.None) return;
+            cell.Style.Border.TopBorder = style;
+            cell.Style.Border.TopBorderColor = color;
+        }
+        else
+        {
+            if (cell.Style.Border.BottomBorder != XLBorderStyleValues.None) return;
+            cell.Style.Border.BottomBorder = style;
+            cell.Style.Border.BottomBorderColor = color;
+        }
+    }
+
+    private static double BlockHeight(IXLWorksheet ws, int startRow, int endRow)
+    {
+        var height = 0.0;
+        for (var r = startRow; r <= endRow; r++)
+        {
+            var row = ws.Row(r);
+            if (row.IsHidden)
+                continue;
+            var h = row.Height;
+            height += h > 0 ? h : 14.25;
+        }
+        return height;
     }
 
     private static void ApplyTradeFeeLayout(IXLWorksheet ws, int extra, bool english, string? tradeTerm)
