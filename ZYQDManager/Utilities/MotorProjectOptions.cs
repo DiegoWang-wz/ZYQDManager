@@ -137,7 +137,8 @@ public static class MotorProjectOptions
         new("Adapter24V/1A", "24V/1A", "24V/1A适配器Adapter24V/1A", "24V/1A Adapter", "Adapter 24V/1A"),
         new("Li-onBattery2cell", "2节锂电池", "两节锂电池Li-on Battery 2 cell", "Li-ion Battery 2 cell", "Li-ion Battery 2 cells"),
         new("Li-onBattery3cell", "3节锂电池", "三节锂电池Li-on Battery 3 cell", "Li-ion Battery 3 cell", "Li-ion Battery 3 cells"),
-        new("Li-onBattery4cell", "4节锂电池", "四节锂电池Li-on Battery 4 cell", "Li-ion Battery 4 cell", "Li-ion Battery 4 cells")
+        new("Li-onBattery4cell", "4节锂电池", "四节锂电池Li-on Battery 4 cell", "Li-ion Battery 4 cell", "Li-ion Battery 4 cells"),
+        new("其它Other", "其它", "其它", "Other", "其它other")
     ];
 
     public static readonly IReadOnlyList<MotorProjectOption> Applications =

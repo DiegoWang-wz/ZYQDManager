@@ -87,14 +87,14 @@
             </tr>
             <tr>
                 <td colspan="2" class="dnx-label">需方：</td>
-                <td colspan="3">
+                <td colspan="4">
                     <input class="dnx-cell dnx-edit" placeholder="客户编号"
                            value="@_clientNo"
                            @oninput="OnClientNoInput"
                            @onkeydown="OnClientKey"
                            @onblur="LoadClientAsync"/>
                 </td>
-                <td colspan="8">
+                <td colspan="7">
                     <input class="dnx-cell dnx-edit" placeholder="选择客户后自动带出"
                            @bind="_header.ClientName" @bind:event="oninput"/>
                 </td>
@@ -124,24 +124,10 @@
                 </td>
             </tr>
             <tr>
-                <td colspan="2" class="dnx-label">付款条件：</td>
-                <td colspan="5">
-                    <select class="dnx-cell dnx-edit" value="@_header.PaymentTerm" @onchange="OnPaymentTermNative">
-                        <option value="">请选择付款条件</option>
-                        @foreach (var t in PaymentTermOptions(_header.PaymentTerm))
-                        {
-                            <option value="@t">@t</option>
-                        }
-                    </select>
-                </td>
-                <td colspan="1" class="dnx-label">供货期：</td>
-                <td colspan="5">
-                    <input class="dnx-cell dnx-edit" placeholder="签订合同起45天内完成生产。"
-                           @bind="_header.DeliveryTerm" @bind:event="oninput"/>
-                </td>
+                <td colspan="13" class="dnx-text">本着公平友好，互惠互利的原则，经双方友好协商，达成如下协议：</td>
             </tr>
             <tr>
-                <td colspan="13" class="dnx-text">本着公平友好，互惠互利的原则，经双方友好协商，达成如下协议：</td>
+                <td colspan="13" class="dnx-text">一．</td>
             </tr>
 
             <tr class="dnx-head">
@@ -236,6 +222,59 @@
                 <td colspan="13" class="dnx-total-words">
                     价税合计：人民币 <strong>@RmbAmountWords.Format(_header.TotalInclTax)</strong>(￥ @_header.TotalInclTax.ToString("0.00"))
                 </td>
+            </tr>
+
+            <tr class="dnx-terms">
+                <td class="dnx-term-no">二．</td>
+                <td colspan="12" class="dnx-term-body">检验标准及时效：技术参数及性能按供方产品技术标准。如对产品有异议，需方须自收到货后三天内向供方以书面传真方式提出，逾时则视为无异议接受。</td>
+            </tr>
+            <tr class="dnx-terms">
+                <td class="dnx-term-no">三．</td>
+                <td colspan="12" class="dnx-term-body">运输方式及费用分担：产品由供方公路运输至需方所在地，运费由供方承担。</td>
+            </tr>
+            <tr class="dnx-terms">
+                <td class="dnx-term-no">四．</td>
+                <td colspan="12" class="dnx-term-body">
+                    供货期：<input class="dnx-cell dnx-edit dnx-term-input" placeholder="签订合同起45天内完成生产。"
+                               value="@_header.DeliveryTerm" @oninput="OnDeliveryTermInput"/>
+                </td>
+            </tr>
+            <tr class="dnx-terms">
+                <td class="dnx-term-no" rowspan="2">五．</td>
+                <td colspan="12" class="dnx-term-body">
+                    付款条件：<select class="dnx-cell dnx-edit dnx-term-select" value="@_header.PaymentTerm" @onchange="OnPaymentTermNative">
+                        <option value="">请选择付款条件</option>
+                        @foreach (var t in PaymentTermOptions(_header.PaymentTerm))
+                        {
+                            <option value="@t">@t</option>
+                        }
+                    </select>
+                </td>
+            </tr>
+            <tr class="dnx-terms">
+                <td colspan="12" class="dnx-term-body">如需方未能按本条约定支付货款的，供方有权不发货并解除合同，同时需方要赔偿由此对供方产生的全部损失。</td>
+            </tr>
+            <tr class="dnx-terms">
+                <td class="dnx-term-no">六．</td>
+                <td colspan="12" class="dnx-term-body">发票：发货后20个工作日内供方向需方开具符合国家税务标准的增值税专用发票。</td>
+            </tr>
+            <tr class="dnx-terms">
+                <td class="dnx-term-no" rowspan="3">七．</td>
+                <td colspan="12" class="dnx-term-body">保修条款：供方自交货之日起对产品提供五年免费质保服务。保质期内，对退回的产品经检验确存在质量缺陷的，供方将免费进行维修或更换。</td>
+            </tr>
+            <tr class="dnx-terms">
+                <td colspan="12" class="dnx-term-body">下列范围不属于免费服务范围：超过保修期限的；未按产品使用说明的要求使用，维护，保管而造成损坏的；用户私自拆装改造的；</td>
+            </tr>
+            <tr class="dnx-terms">
+                <td colspan="12" class="dnx-term-body">非使用捷昌配套的控制器，手控器的；因不可抗力造成损坏的。所有产品维修均为寄到供方工厂进行维修。</td>
+            </tr>
+            <tr class="dnx-terms">
+                <td class="dnx-term-no">八．</td>
+                <td colspan="12" class="dnx-term-body">争议解决：与本合同有关的一切争议，双方应本着相互理解的原则，尽量通过友好协商解决，若协商未果，双方同意将该等争议提交供原告方所在地法院解决。</td>
+            </tr>
+            <tr class="dnx-terms">
+                <td class="dnx-term-no">九．</td>
+                <td colspan="12" class="dnx-term-body">本协议一式两份，双方各执一份，经签字盖章后即可生效，传真件同具法律效力。</td>
             </tr>
 
             <tr>
@@ -476,6 +515,35 @@
         background: #fafafa !important;
         padding: 3px 6px !important;
         white-space: pre-wrap !important;
+    }
+    .dnx-terms td {
+        vertical-align: top !important;
+        background: #fff !important;
+        font-weight: 600;
+        line-height: 1.5;
+    }
+    .dnx-terms td.dnx-term-no {
+        text-align: center !important;
+        vertical-align: middle !important;
+        padding: 3px 2px !important;
+        white-space: nowrap;
+    }
+    /* 合并续行没有编号格，正文格在视觉上不是最左列，不画左侧外边线（否则与合并单元格的右边线叠成粗线） */
+    .dnx-sheet tr.dnx-terms > td.dnx-term-body:first-child {
+        border-left: none;
+    }
+    .dnx-term-body {
+        text-align: left;
+        padding: 3px 6px !important;
+    }
+    .dnx-cell.dnx-edit.dnx-term-input,
+    .dnx-cell.dnx-edit.dnx-term-select {
+        display: inline-block;
+        width: auto;
+        min-width: 180px;
+        max-width: calc(100% - 8px);
+        vertical-align: middle;
+        margin: 2px 2px;
     }
 
     .dnx-row-del {
@@ -783,7 +851,7 @@
         if (!notify) return;
 
         if (_products.Count == 0)
-            Notify.Show($"未获取到客户 {no} 的内销合同基础数据（币种需为 CNY/RMB）", Severity.Warning);
+            Notify.Show($"未获取到客户 {no} 的内销合同基础数据（客户目的国需为中国，币种需为 CNY/RMB）", Severity.Warning);
         else
             Notify.Show($"已获取产品 {_products.Count} 条", Severity.Success);
     }
@@ -935,6 +1003,11 @@
     private void OnPaymentTermNative(ChangeEventArgs e)
     {
         _header.PaymentTerm = e.Value?.ToString() ?? "";
+    }
+
+    private void OnDeliveryTermInput(ChangeEventArgs e)
+    {
+        _header.DeliveryTerm = e.Value?.ToString() ?? "";
     }
 
     private void OnClientNoInput(ChangeEventArgs e)

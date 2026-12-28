@@ -75,11 +75,15 @@ public class DomesticContractService
                && string.Equals(row.Person.Trim(), empNo, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>按模板规则生成合同编号：JC-ZYyyyyMMdd-客户简称，占用则依次加 -1、-2。</summary>
+    /// <summary>
+    /// 按模板规则生成合同编号：JC-ZYyyyyMMdd-客户简称，占用则依次加 -1、-2。
+    /// 客户简称（CRM 的 new_shortname）是中文时取拼音首字母，如「广东时代」→ GDSD；
+    /// 已经是英文/数字的保持原样。
+    /// </summary>
     public async Task<string> BuildContractNoAsync(
         string? namePart, string? excludeDocumentGuid = null, CancellationToken ct = default)
     {
-        var part = (namePart ?? "").Trim();
+        var part = ToContractNoPart(namePart);
         if (part.Length == 0)
             part = "客户";
 
@@ -93,6 +97,35 @@ public class DomesticContractService
         }
 
         return candidate;
+    }
+
+    /// <summary>
+    /// 合同编号里的客户简称片段：含中文时取拼音首字母并只保留字母/数字（如「广东时代」→ GDSD，
+    /// 「世纪京泰家具（唐山）」→ SJJTJJTS）；不含中文的原样返回。
+    /// </summary>
+    public static string ToContractNoPart(string? namePart)
+    {
+        var text = (namePart ?? "").Trim();
+        if (text.Length == 0) return "";
+
+        var hasChinese = text.Any(c => c >= 0x4E00 && c <= 0x9FFF);
+        if (!hasChinese)
+            return text;
+
+        var sb = new System.Text.StringBuilder();
+        foreach (var c in text)
+        {
+            if (TinyPinyin.PinyinHelper.IsChinese(c))
+            {
+                var py = TinyPinyin.PinyinHelper.GetPinyin(c);
+                if (!string.IsNullOrEmpty(py)) sb.Append(char.ToUpperInvariant(py[0]));
+            }
+            else if (char.IsAsciiLetterOrDigit(c))
+            {
+                sb.Append(char.ToUpperInvariant(c));
+            }
+        }
+        return sb.ToString();
     }
 
     public async Task<bool> ContractNoExistsAsync(

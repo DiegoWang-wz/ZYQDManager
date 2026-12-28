@@ -26,7 +26,7 @@
 </div>
 <script src="_framework/blazor.web.js"></script>
 <script src="@Assets["_content/MudBlazor/MudBlazor.min.js"]"></script>
-<script src="@Assets["js/site.js"]"></script>
+<script src="@Assets["js/site.js"]?v=@SiteJsVersion"></script>
 </body>
 </html>
 
@@ -43,6 +43,26 @@
             {
                 var root = Env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
                 var path = Path.Combine(root, "css", "motor-sheet.css");
+                return File.Exists(path)
+                    ? File.GetLastWriteTimeUtc(path).Ticks.ToString()
+                    : "1";
+            }
+            catch
+            {
+                return "1";
+            }
+        }
+    }
+
+    /// <summary>site.js 版本号（文件写入时间），改了脚本刷新页面就能拿到新文件。</summary>
+    private string SiteJsVersion
+    {
+        get
+        {
+            try
+            {
+                var root = Env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
+                var path = Path.Combine(root, "js", "site.js");
                 return File.Exists(path)
                     ? File.GetLastWriteTimeUtc(path).Ticks.ToString()
                     : "1";

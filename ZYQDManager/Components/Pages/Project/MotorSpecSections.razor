@@ -139,6 +139,8 @@
                         <label><input type="checkbox" checked="@Has(MotorDocKeys.PowerSupply, o)"
                                       @onchange='e => Toggle(MotorDocKeys.PowerSupply, o, e.Value is true)'/>@o.Label</label>
                     }
+                    <input class="msheet-input msheet-boxed" style="max-width:220px" placeholder="其它"
+                           value="@G(MotorDocKeys.PowerSupplyOther)" @onchange='e => S(MotorDocKeys.PowerSupplyOther, e)'/>
                 </div>
             </td>
         </tr>

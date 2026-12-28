@@ -15,6 +15,7 @@ public static class ListUiStateStore
         public const string CotractPi = "/contract";
         public const string CotractBase = "/contract-base";
         public const string CotractPacking = "/contract-pk";
+        public const string DomesticPacking = "/contract-nx-pk";
         public const string DomesticContract = "/contract-nx";
         public const string Project = "/project-list";
         public const string MotorProject = "/project";

@@ -287,3 +287,131 @@ window.sirFreezeDetailHeaderSoon = function () {
     setTimeout(tryOnce, 500);
 };
 
+
+/*
+ * 顶栏「当前功能页」标题定位：
+ * - 默认水平居中于整个顶栏（走 CSS）；
+ * - 只有居中会碰到左侧导航或右侧菜单时，才把标题向右平移，夹在导航与菜单之间；
+ * - 导航和菜单之间都放不下时，标题宽度被限制在该区间内并可在内部横向滚动。
+ */
+window.zyqdLayoutPageTitle = (function () {
+    var GAP = 8;
+    var raf = 0;
+
+    function layout() {
+        var bar = document.querySelector(".zyqd-appbar .mud-toolbar");
+        if (!bar) return;
+        var title = bar.querySelector(".zyqd-page-title");
+        if (!title) return;
+        var badge = title.querySelector(".zyqd-page-title-badge");
+        var nav = bar.querySelector(".zyqd-nav");
+        var menus = [];
+        for (var i = 0; i < bar.children.length; i++) {
+            var c = bar.children[i];
+            if (c.classList && c.classList.contains("zyqd-nav-menu")) menus.push(c);
+        }
+        var menu = menus.length ? menus[menus.length - 1] : null;
+        if (!badge || !nav || !menu) return;
+
+        // 先恢复默认居中（并还原导航宽度），再量自然宽度
+        title.style.left = "";
+        title.style.width = "";
+        title.style.maxWidth = "";
+        title.style.transform = "";
+        title.style.justifyContent = "";
+        title.style.pointerEvents = "";
+        title.scrollLeft = 0;
+        nav.style.maxWidth = "";
+
+        var barRect = bar.getBoundingClientRect();
+        var badgeW = badge.getBoundingClientRect().width;
+        var availLeft = nav.getBoundingClientRect().right - barRect.left + GAP;
+        var availRight = menu.getBoundingClientRect().left - barRect.left - GAP;
+        var available = availRight - availLeft;
+
+        var centerLeft = barRect.width / 2 - badgeW / 2;
+        if (centerLeft >= availLeft && centerLeft + badgeW <= availRight) {
+            // 空间足够：保持 CSS 居中
+            return;
+        }
+
+        // 空间实在太小（导航和菜单之间连最小标题宽度都放不下）时，让导航收缩滚动给标题腾位置
+        var minTitleW = Math.min(badgeW, 110);
+        if (available < minTitleW) {
+            var navRect = nav.getBoundingClientRect();
+            var need = Math.ceil(minTitleW - available);
+            var navMinW = Math.min(navRect.width, 120);
+            var shrink = Math.min(need, Math.max(0, navRect.width - navMinW));
+            if (shrink > 0) {
+                nav.style.maxWidth = Math.max(navMinW, Math.floor(navRect.width - shrink)) + "px";
+                availLeft = nav.getBoundingClientRect().right - barRect.left + GAP;
+                available = availRight - availLeft;
+            }
+        }
+
+        // 空间不够：在可用区间内尽量按居中位置放，碰到导航/菜单就贴边（整体向右让）
+        var targetW = Math.max(0, Math.min(badgeW, available));
+        var left = Math.max(availLeft, Math.min(centerLeft, availRight - targetW));
+        title.style.left = Math.round(left) + "px";
+        title.style.transform = "none";
+        if (available < badgeW) {
+            title.style.width = Math.floor(targetW) + "px";
+            title.style.maxWidth = "none";
+            title.style.justifyContent = "flex-start";
+            title.style.pointerEvents = "auto";
+        }
+    }
+
+    function schedule() {
+        if (raf) return;
+        raf = requestAnimationFrame(function () {
+            raf = 0;
+            layout();
+        });
+    }
+
+    var observed = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+    var ro = null;
+    function watch(el) {
+        if (!el || !ro || observed.has(el)) return;
+        observed.add(el);
+        ro.observe(el);
+    }
+
+    function attach() {
+        var bar = document.querySelector(".zyqd-appbar .mud-toolbar");
+        if (!bar) {
+            schedule();
+            return;
+        }
+        if (ro) {
+            ro.disconnect();
+            observed = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+        } else if (typeof ResizeObserver !== "undefined") {
+            ro = new ResizeObserver(schedule);
+        }
+        watch(bar);
+        watch(bar.querySelector(".zyqd-page-title"));
+        watch(bar.querySelector(".zyqd-page-title-badge"));
+        schedule();
+    }
+
+    var mo = new MutationObserver(function () {
+        attach();
+    });
+    function init() {
+        attach();
+        if (document.body) {
+            mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+        }
+        window.addEventListener("resize", schedule);
+        window.addEventListener("load", schedule);
+    }
+
+    if (document.readyState === "loading")
+        document.addEventListener("DOMContentLoaded", init);
+    else
+        init();
+
+    return schedule;
+})();

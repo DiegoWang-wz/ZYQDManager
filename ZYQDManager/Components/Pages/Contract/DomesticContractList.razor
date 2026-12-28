@@ -150,6 +150,11 @@
                                        Class="dnc-ops-btn"
                                        Disabled="_busy"
                                        OnClick="@(() => CopyAsync(context))">复制</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                       StartIcon="@Icons.Material.Filled.Inventory2"
+                                       Class="dnc-ops-btn"
+                                       Disabled="_busy"
+                                       OnClick="@(() => GeneratePackingAsync(context))">装箱单</MudButton>
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
                                        StartIcon="@Icons.Material.Filled.Delete"
                                        Class="dnc-ops-btn"
@@ -325,14 +330,14 @@
 
     .dnc-table .mud-table-cell.dnc-ops-cell {
         right: 0;
-        width: 150px;
-        min-width: 150px;
-        max-width: 150px;
+        width: 176px;
+        min-width: 176px;
+        max-width: 176px;
         padding: 4px 6px !important;
     }
 
     .dnc-table .mud-table-cell.dnc-createtime-cell {
-        right: 150px;
+        right: 176px;
         width: 156px;
         min-width: 156px;
         max-width: 156px;
@@ -340,7 +345,7 @@
     }
 
     .dnc-table .mud-table-cell.dnc-creator-cell {
-        right: 306px;
+        right: 332px;
         width: 88px;
         min-width: 88px;
         max-width: 88px;
@@ -737,6 +742,18 @@
         {
             _busy = false;
         }
+    }
+
+    private async Task GeneratePackingAsync(ZyqdDomesticContractModel row)
+    {
+        var guid = (row.DocumentGuid ?? "").Trim();
+        if (guid.Length == 0)
+        {
+            Notify.Show("合同缺少编号，无法生成装箱单", Severity.Warning);
+            return;
+        }
+
+        await TabNav.OpenAsync($"/contract-nx-pk/new?from={Uri.EscapeDataString(guid)}");
     }
 
     private async Task DeleteAsync(ZyqdDomesticContractModel row)

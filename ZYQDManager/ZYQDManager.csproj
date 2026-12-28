@@ -17,6 +17,7 @@
       <PackageReference Include="Serilog.Settings.Configuration" Version="9.0.0" />
       <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
       <PackageReference Include="Swashbuckle.AspNetCore" Version="9.0.4" />
+      <PackageReference Include="TinyPinyin.Net" Version="1.0.2" />
     </ItemGroup>
 
     <ItemGroup>
@@ -29,6 +30,12 @@
     <ItemGroup>
       <Folder Include="Scripts\" />
       <Folder Include="wwwroot\Templates\内销\" />
+    </ItemGroup>
+
+    <!-- 排除 Office 打开文件时生成的临时锁文件（如 ~$xxx.xlsx），避免模板被占用时打包静态资源失败 -->
+    <ItemGroup>
+      <Content Remove="wwwroot\**\~$*" />
+      <None Remove="wwwroot\**\~$*" />
     </ItemGroup>
 
 </Project>

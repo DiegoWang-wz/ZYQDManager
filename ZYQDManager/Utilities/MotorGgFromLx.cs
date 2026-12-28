@@ -50,6 +50,7 @@ public static class MotorGgFromLx
         SetIfEmpty(extra, MotorDocKeys.SmartModule, lx.SmartModule);
         SetIfEmpty(extra, MotorDocKeys.Function, lx.MotorFunction);
         SetIfEmpty(extra, MotorDocKeys.PowerSupply, lx.InputPower);
+        SetIfEmpty(extra, MotorDocKeys.PowerSupplyOther, lx.InputPowerOther);
         SetIfEmpty(extra, MotorDocKeys.InternalBattery, lx.BuiltInLithiumWhether);
         SetIfEmpty(extra, MotorDocKeys.MotorHead, lx.MotorHead);
         SetIfEmpty(extra, MotorDocKeys.Shaft, lx.Shaft);

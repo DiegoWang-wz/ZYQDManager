@@ -47,6 +47,7 @@
                             <MudMenuItem OnClick="@(() => GoTo("/contract-pk"))">装箱单列表</MudMenuItem>
                             <MudMenuItem Href="/contract-nx/new" Target="_blank">新增内销合同</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract-nx"))">内销合同列表</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => GoTo("/contract-nx-pk"))">内销装箱单列表</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract-base"))">合同基础数据</MudMenuItem>
                         </ChildContent>
                     </MudMenu>
@@ -187,6 +188,7 @@
         padding-bottom: 0 !important;
         padding-left: 8px !important;
         padding-right: 8px !important;
+        overflow: hidden;
     }
 
     .zyqd-nav {
@@ -197,24 +199,42 @@
         z-index: 1;
     }
 
+    /*
+      当前功能页标题：默认水平居中于整个顶栏；
+      空间不够与左侧导航/右侧菜单将要碰到时，由 site.js 的 zyqdLayoutPageTitle 把整块向右平移，
+      始终夹在导航右边界与菜单左边界之间；空间实在不够时标题块内部横向可滚动。
+    */
     .zyqd-page-title {
         position: absolute;
-        inset: 0;
+        top: 0;
+        left: 50%;
+        transform: translateX(-50%);
+        height: 100%;
         display: flex;
         align-items: center;
         justify-content: center;
-        pointer-events: none;
-        z-index: 0;
+        max-width: calc(100% - 16px);
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+        pointer-events: auto;
+        z-index: 1;
+    }
+
+    .zyqd-page-title::-webkit-scrollbar {
+        display: none;
     }
 
     .zyqd-page-title-badge {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        max-width: min(42vw, 360px);
+        flex: 0 0 auto;
+        max-width: none;
         height: 28px;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        overflow: visible;
+        text-overflow: clip;
         white-space: nowrap;
         padding: 0 16px;
         border-radius: 999px;
@@ -227,6 +247,7 @@
         letter-spacing: 0.04em;
         line-height: 1;
         box-sizing: border-box;
+        pointer-events: auto;
     }
 
     .zyqd-appbar .mud-spacer,
@@ -473,6 +494,8 @@
                 return "编辑报价";
             }
             if (Starts(path, "contract-base")) return path is "contract-base" ? "合同基础数据" : "合同基础数据详情";
+            if (Starts(path, "contract-nx-pk"))
+                return path is "contract-nx-pk" ? "内销装箱单列表" : "内销装箱单编辑";
             if (Starts(path, "contract-nx"))
                 return path is "contract-nx" ? "内销合同列表" : "内销合同编辑";
             if (Starts(path, "contract-pk")) return path is "contract-pk" ? "装箱单列表" : "装箱单编辑";

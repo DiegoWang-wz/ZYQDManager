@@ -227,6 +227,7 @@ public class MotorSheetExportService
         var appends = new Dictionary<string, string?>
         {
             ["C" + Row(0)] = Field(extra, MotorDocKeys.InputVoltage + "Other"),
+            ["C" + Row(11)] = Field(extra, MotorDocKeys.PowerSupplyOther),
             ["C" + Row(10)] = Field(extra, "functionOther"),
             ["C" + Row(14)] = Field(extra, "batteryTypeOther"),
             ["C" + Row(23)] = Field(extra, "cordColorOther"),
@@ -599,7 +600,8 @@ public class MotorSheetExportService
             ["C20"] = MotorProjectOptions.NormalizeList(
                 JoinComma(lx.IpLevel, lx.IpLevelOther), MotorProjectOptions.IpLevels),
             ["C21"] = MotorProjectOptions.NormalizeList(lx.FastCharge, MotorProjectOptions.YesNo),
-            ["C22"] = MotorProjectOptions.NormalizeList(lx.InputPower, MotorProjectOptions.InputPowers),
+            ["C22"] = MotorProjectOptions.NormalizeList(
+                JoinComma(lx.InputPower, lx.InputPowerOther), MotorProjectOptions.InputPowers),
             ["C32"] = ApplicationChecks(lx)
         };
 
@@ -761,7 +763,7 @@ public class MotorSheetExportService
         HeadRow(ws, "智能模块 Smart Module", Join(lx.SmartModule, lx.SmartModuleOther));
         HeadRow(ws, "IP 等级 IP Degree", Join(lx.IpLevel, lx.IpLevelOther));
         HeadRow(ws, "快充 Fast Charge", lx.FastCharge);
-        HeadRow(ws, "输入电源 Power Supply", lx.InputPower);
+        HeadRow(ws, "输入电源 Power Supply", Join(lx.InputPower, lx.InputPowerOther));
         HeadRow(ws, "内置锂电 Internal Lithium Battery",
             Join(lx.BuiltInLithiumWhether, lx.BuiltInLithiumBatteryCell));
         HeadRow(ws, "充电方式 Recharge Port", Join(lx.ChargingMethod, lx.ChargingMethodNo));
@@ -819,7 +821,7 @@ public class MotorSheetExportService
         HeadRow(ws, "RF 信号距离 Smart Module Distance", Field(extra, MotorDocKeys.RfDistance));
         HeadRow(ws, "智能模块 Smart Module", Field(extra, MotorDocKeys.SmartModule));
         HeadRow(ws, "功能 Function", Join(Field(extra, MotorDocKeys.Function), Field(extra, "functionOther")));
-        HeadRow(ws, "输入电源 Power Supply", Field(extra, MotorDocKeys.PowerSupply));
+        HeadRow(ws, "输入电源 Power Supply", Join(Field(extra, MotorDocKeys.PowerSupply), Field(extra, MotorDocKeys.PowerSupplyOther)));
         HeadRow(ws, "内置锂电 Internal Lithium Battery", Join(Field(extra, MotorDocKeys.InternalBattery), Field(extra, "batteryCells"), Field(extra, "batteryMah")));
         HeadRow(ws, "电池续航 Battery Endurance", Field(extra, MotorDocKeys.BatteryEndurance));
         HeadRow(ws, "电池类型 Battery Type", Join(Field(extra, MotorDocKeys.BatteryType), Field(extra, "batteryTypeOther")));

@@ -37,9 +37,6 @@ public static class ExcelTemplateWriter
     private const double LineHeight = 17.5;
     private const double TextPadding = 8.0;
 
-    /// <summary>分页容量留 0.5% 余量，避免估算略大时 LibreOffice 自动提前分页把合并块切开。</summary>
-    private const double PageSafety = 0.995;
-
     private static readonly IReadOnlyDictionary<string, string?> Empty = new Dictionary<string, string?>();
 
     /// <summary>最近一次失败的原因，供调用方记日志排查。</summary>
@@ -1155,31 +1152,29 @@ public static class ExcelTemplateWriter
 
     /// <summary>
     /// 估算「适应一页宽」打印时每页能容纳的行高总量（磅）。
-    /// 原理：A4 纸 595.3×841.9 磅，减去上下页边距得到正文高度；缩放到一页宽时，
-    /// 缩放比 = 可打印宽度 / 表格总宽度，正文能放的行高 = 正文高度 / 缩放比。
+    /// 公式与 PI 导出共用 <see cref="ExcelPagination.ComputePageCapacity"/>：A4 减去页边距得正文区，
+    /// 缩放比 = 可打印宽度 / 表格总宽度，正文能放的行高 = 正文高度 / 缩放比 × 安全系数。
     /// 套模板实测：电机类约 843 磅，遥控器类约 783 磅，与这里按列宽估算的结果一致。
     /// </summary>
     private static double ComputePageCapacity(XElement root, int printLastCol)
     {
-        const double paperWidth = 595.3;
-        const double paperHeight = 841.9;
-        const double defaultMargin = 0.75 * 72.0;
+        var defaultMargin = 0.75 * ExcelPagination.PointsPerInch;
 
         double Margin(string name, double fallback)
         {
             var margins = root.Element(Ns + "pageMargins");
-            return ParseDouble(margins?.Attribute(name)) is { } v ? v * 72.0 : fallback;
+            return ParseDouble(margins?.Attribute(name)) is { } v ? v * ExcelPagination.PointsPerInch : fallback;
         }
 
-        var left = Margin("left", defaultMargin);
-        var right = Margin("right", defaultMargin);
-        var top = Margin("top", defaultMargin);
-        var bottom = Margin("bottom", defaultMargin);
-        var printableWidth = paperWidth - left - right;
-        var printableHeight = paperHeight - top - bottom;
-        if (printableWidth <= 0 || printableHeight <= 0) return 0;
+        var geometry = new ExcelPagination.PageGeometry(
+            ExcelPagination.A4WidthPt,
+            ExcelPagination.A4HeightPt,
+            Margin("left", defaultMargin),
+            Margin("right", defaultMargin),
+            Margin("top", defaultMargin),
+            Margin("bottom", defaultMargin));
 
-        // 表格实际用到的列宽（字符宽度，Excel 列宽单位近似 7 像素 = 5.25 磅）
+        // 表格实际用到的列宽（字符宽度）
         var widths = new Dictionary<int, double>();
         var cols = root.Element(Ns + "cols");
         if (cols is not null)
@@ -1210,21 +1205,11 @@ public static class ExcelTemplateWriter
         }
         if (maxMergeCol > lastCol) lastCol = maxMergeCol;
 
-        // 列宽（字符数）换成磅：LibreOffice 实测 A4 这一组列宽（合计 97.625 字符）对应约 566 磅，
-        // 即 1 字符 ≈ 5.8 磅；用它算出的缩放比与 PDF 里实测的 0.871（电机）/0.84（遥控器）一致。
-        const double ptPerChar = 5.8;
-        var totalWidthPt = 0.0;
-        for (var c = 1; c <= lastCol; c++)
-        {
-            var chars = widths.TryGetValue(c, out var w) ? w : defaultWidth;
-            totalWidthPt += chars * ptPerChar;
-        }
-        if (totalWidthPt <= 0) return 0;
-
-        var scale = Math.Min(1.0, printableWidth / totalWidthPt);
-        if (scale <= 0) return 0;
-        // 页眉/页脚会占掉正文区的一部分，留一点余量避免估算略大时 LibreOffice 提前分页。
-        return printableHeight / scale * PageSafety;
+        var columnWidths = Enumerable.Range(1, lastCol)
+            .Select(c => widths.TryGetValue(c, out var w) ? w : defaultWidth);
+        // 模板 XML 的列宽已经是 Excel 实际宽度，不再加 ClosedXML 的 padding
+        return ExcelPagination.ComputePageCapacity(
+            geometry, columnWidths, columnWidthPaddingChars: 0, ExcelPagination.TemplatePageSafety);
     }
 
     /// <summary>
@@ -1234,6 +1219,7 @@ public static class ExcelTemplateWriter
     /// 3) 单个块本身超过一页时无法避免跨页，前面已按文字行拆成多块，页边界落在文字行之间；
     /// 4) 节标题行（A:E 全行合并、文字以 ①～⑩ 开头，或加粗小节行）不单独留在页尾，跟着它的内容行同页。
     /// 模板原有分页符（如确认栏后的分页）作为强制分页保留；若它恰好落在块内部，前移到块首之前。
+    /// 分页计算统一走 <see cref="ExcelPagination"/>。
     /// </summary>
     private static void AddPageBreaks(XDocument sheet, double capacity, int printLastRow, string[] sharedStrings)
     {
@@ -1248,7 +1234,7 @@ public static class ExcelTemplateWriter
         {
             var n = (int?)row.Attribute("r");
             if (n is null) continue;
-            heights[n.Value] = ParseDouble(row.Attribute("ht")) ?? 16.5;
+            heights[n.Value] = ParseDouble(row.Attribute("ht")) ?? ExcelPagination.DefaultRowHeightPt;
             lastRow = Math.Max(lastRow, n.Value);
         }
         if (lastRow <= 0) return;
@@ -1293,70 +1279,23 @@ public static class ExcelTemplateWriter
         }
 
         // 模板原有分页符作为强制分页；落在块内部的移到块首之前
-        var forced = new SortedSet<int>();
         var existingBreaks = root.Element(Ns + "rowBreaks");
         var hadExisting = existingBreaks is not null;
+        var existingIds = new List<int>();
         if (existingBreaks is not null)
         {
             foreach (var brk in existingBreaks.Elements(Ns + "brk"))
             {
-                if (!int.TryParse((string?)brk.Attribute("id"), out var id)) continue;
-                if (id <= 0) continue;
-                // 分页符所在行本身是空行：说明它只是把空白占位行隔成一页，丢弃
-                if (!rowsWithText.Contains(id)) continue;
-                var forcedId = id;
-                if (blockStartOf.TryGetValue(forcedId, out var start) && start < forcedId)
-                    forcedId = start - 1;
-                if (forcedId > 0) forced.Add(forcedId);
+                if (int.TryParse((string?)brk.Attribute("id"), out var id))
+                    existingIds.Add(id);
             }
         }
+        var forced = ExcelPagination.NormalizeForcedBreaks(existingIds, rowsWithText, blockStartOf);
 
         var firstRow = heights.Keys.Where(k => k > 0).DefaultIfEmpty(1).Min();
-        var breaks = new SortedSet<int>(forced);
-        double used = 0;
-        var pageHasContent = false;
-        foreach (var r in Enumerable.Range(firstRow, lastRow - firstRow + 1))
-        {
-            // 已在块首行处理过
-            if (blockStartOf.TryGetValue(r, out var s) && s < r) continue;
-
-            var end = blockEnds.TryGetValue(r, out var e) ? e : r;
-            var unitHeight = 0.0;
-            for (var k = r; k <= end; k++) unitHeight += heights.TryGetValue(k, out var bh) ? bh : 16.5;
-
-            // 节标题行：把下一个非空行（内容行或下一节标题）的高度一并算进来，
-            // 当前页放不下「标题+内容」时把标题挪到下一页，避免孤立标题留在页尾。
-            var keepWithNext = headerRows.Contains(r) && r < lastRow;
-            var nextHeight = 0.0;
-            if (keepWithNext)
-            {
-                var next = r + 1;
-                while (next <= lastRow && next <= end) next++;
-                if (next <= lastRow)
-                {
-                    var nextEnd = blockEnds.TryGetValue(next, out var ne) ? ne : next;
-                    for (var k = next; k <= nextEnd; k++) nextHeight += heights.TryGetValue(k, out var bh) ? bh : 16.5;
-                }
-            }
-
-            // 不是一页起点，且当前页放不下：把整块推到下一页
-            if (pageHasContent && used + unitHeight + nextHeight > capacity)
-            {
-                if (r > firstRow) breaks.Add(r - 1);
-                used = 0;
-                pageHasContent = false;
-            }
-
-            used += unitHeight;
-            pageHasContent = true;
-
-            // 强制分页：第 end 行之后另起一页，但若下一行本身也是块的一部分则忽略
-            if (forced.Contains(end))
-            {
-                used = 0;
-                pageHasContent = false;
-            }
-        }
+        var units = ExcelPagination.BuildRowUnits(
+            heights, firstRow, lastRow, blockEnds, blockStartOf, headerRows, ExcelPagination.DefaultRowHeightPt);
+        var kept = ExcelPagination.ComputePageBreaks(units, capacity, firstRow, lastRow, forced);
 
         var rowBreaks = existingBreaks;
         if (rowBreaks is null)
@@ -1364,7 +1303,6 @@ public static class ExcelTemplateWriter
             rowBreaks = new XElement(Ns + "rowBreaks");
             InsertWorksheetChild(root, rowBreaks, "rowBreaks");
         }
-        var kept = breaks.Where(b => b > 0 && b < lastRow).ToList();
         if (!hadExisting && kept.Count == 0) return;
         rowBreaks.RemoveNodes();
         foreach (var b in kept)

@@ -89,6 +89,7 @@ public static class MotorLxDiff
         ("BuiltInLithiumBatteryCell", "电池电芯"),
         ("BuiltInLithiumBattery2", "备用电池"),
         ("InputPower", "输入电源"),
+        ("InputPowerOther", "其它输入电源"),
         ("IpLevel", "IP 等级"),
         ("IpLevelOther", "其它 IP 等级"),
         ("UsageEnv", "使用环境"),

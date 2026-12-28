@@ -78,6 +78,7 @@ public class MotorLxModel
     public string? BuiltInLithiumBatteryCell { get; set; }
     public string? BuiltInLithiumBattery2 { get; set; }
     public string? InputPower { get; set; }
+    public string? InputPowerOther { get; set; }
     public string? IpLevel { get; set; }
     public string? IpLevelOther { get; set; }
     public string? UsageEnv { get; set; }

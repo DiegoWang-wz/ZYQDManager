@@ -15,8 +15,10 @@ namespace ZYQDManager.Services;
 public class QuotationExcelService
 {
     private const string LegacyHttpClient = "LegacyFiles";
-    private const int RowsPerPage = 50;
-    private const int DetailStartNpoi = 19;
+    /// <summary>产品首行写入的 NPOI 0 基行号（= Excel 第 19 行，模板整体上移一行后表头在 Excel 18 行）。</summary>
+    private const int DetailStartNpoi = 18;
+    /// <summary>表格表头所在 Excel 行（序号/产品编号/规格描述/数量/价格…），跨页时重复打印。</summary>
+    private const int TableHeaderExcelRow = 18;
     private const int PictureRows = 6;
     /// <summary>非基础规格字段换行显示宽度（中文计 2、英文计 1）。</summary>
     private const int ExtraSpecMaxDisplayWidth = 85;
@@ -75,6 +77,8 @@ public class QuotationExcelService
 
         PlaceSignature(ctx, main.signature_url);
         ApplyPrintLayout(ws);
+        ctx.CompleteBlocks(ExcelPagination.LastTableRow(ws));
+        ApplyPagination(ws, ctx);
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
@@ -145,11 +149,12 @@ public class QuotationExcelService
         Set(ws, 8, 17, main.Quota_No);
         Set(ws, 9, 17, main.DATE);
 
-        Set(ws, 11, 0, (zh ? "名称:" : "Client:") + (main.ClientName ?? ""));
-        Set(ws, 12, 0, (zh ? "地址:" : "Address:") + (main.Address ?? ""));
-        Set(ws, 13, 0, "Tel:" + (main.Tel ?? ""));
-        Set(ws, 14, 0, (zh ? "邮箱:" : "Mail:") + (main.Mail ?? ""));
-        Set(ws, 15, 0, (zh ? "联系人:" : "Attn:") + (main.Attn ?? ""));
+        // 模板整体上移一行后，客户信息从 Excel 第 11 行（NPOI 10）开始；表头在 Excel 18 行、产品从 19 行起
+        Set(ws, 10, 0, (zh ? "名称:" : "Client:") + (main.ClientName ?? ""));
+        Set(ws, 11, 0, (zh ? "地址:" : "Address:") + (main.Address ?? ""));
+        Set(ws, 12, 0, "Tel:" + (main.Tel ?? ""));
+        Set(ws, 13, 0, (zh ? "邮箱:" : "Mail:") + (main.Mail ?? ""));
+        Set(ws, 14, 0, (zh ? "联系人:" : "Attn:") + (main.Attn ?? ""));
 
         if (lang == "EN")
         {
@@ -161,7 +166,7 @@ public class QuotationExcelService
                 "CAD" => "CAD/CNY",
                 _ => "USD/CNY",
             };
-            Set(ws, 25, 2, $"{pair} exchange rate :{rate}, the price will be kept if the flutuation change within ±3%");
+            Set(ws, 24, 2, $"{pair} exchange rate :{rate}, the price will be kept if the flutuation change within ±3%");
         }
     }
 
@@ -192,7 +197,7 @@ public class QuotationExcelService
     {
         var L = Labels.For(lang);
         var pictureStart = ctx.Row + 1;
-        BeginProduct(ctx, item, EstimateMotorRows(item, L), out var seq);
+        BeginProduct(ctx, out var seq);
 
         WriteSpecRow(ctx, seq, item.Part_No, L.RatedTorque + item.Rated_torque, item, currencyUnit, priceTier: 1);
         TryAddPicture(ctx, pictureStart, item.Quotation_logo);
@@ -228,7 +233,7 @@ public class QuotationExcelService
     {
         var L = Labels.For(lang);
         var pictureStart = ctx.Row + 1;
-        BeginProduct(ctx, item, EstimateRemoteRows(item, L), out var seq);
+        BeginProduct(ctx, out var seq);
 
         var remote = L.RemoteType + item.Remote_controller_type;
         var remoteLines = SplitDisplay(remote, 50);
@@ -265,7 +270,7 @@ public class QuotationExcelService
     {
         var L = Labels.For(lang);
         var pictureStart = ctx.Row + 1;
-        BeginProduct(ctx, item, EstimateCbRows(item, L), out var seq);
+        BeginProduct(ctx, out var seq);
 
         WriteSpecRow(ctx, seq, item.Part_No, L.RatedVoltage + item.Rated_Voltage, item, currencyUnit, priceTier: 1);
         TryAddPicture(ctx, pictureStart, item.Quotation_logo);
@@ -285,7 +290,7 @@ public class QuotationExcelService
     {
         var L = Labels.For(lang);
         var pictureStart = ctx.Row + 1;
-        BeginProduct(ctx, item, EstimatePrRows(item, L), out var seq);
+        BeginProduct(ctx, out var seq);
 
         WriteSpecRow(ctx, seq, item.Part_No, L.MaxLoading + item.Max_Loading, item, currencyUnit, priceTier: 1);
         WriteSpecRow(ctx, null, null, L.MaxStroke + item.Max_Stroke, item, currencyUnit, priceTier: 2);
@@ -302,7 +307,7 @@ public class QuotationExcelService
     {
         var L = Labels.For(lang);
         var pictureStart = ctx.Row + 1;
-        BeginProduct(ctx, item, EstimateAccessoryRows(item, L), out var seq);
+        BeginProduct(ctx, out var seq);
 
         WriteSpecRow(ctx, seq, item.Part_No, L.Adaptor + item.adaptor, item, currencyUnit, priceTier: 1);
 
@@ -325,9 +330,10 @@ public class QuotationExcelService
         TryAddPicture(ctx, pictureStart, item.Quotation_logo);
     }
 
-    private static void BeginProduct(WriteContext ctx, QuotationDetailLineDto item, int itemRows, out string seq)
+    private static void BeginProduct(WriteContext ctx, out string seq)
     {
-        ctx.InsertPageBreakIfNeeded(itemRows);
+        // 分页在所有产品写完后再按块计算（块内绝不拆分），这里只记录块的起始行
+        ctx.BeginBlock();
         ctx.ProductCount++;
         seq = ctx.ProductCount.ToString("00");
     }
@@ -369,9 +375,6 @@ public class QuotationExcelService
         foreach (var line in SplitLabeledDisplay(label, value, ExtraSpecMaxDisplayWidth))
             WriteSpecRow(ctx, null, null, line);
     }
-
-    private static int ExtraSpecDisplayLines(string label, string? value)
-        => SplitLabeledDisplay(label, value, ExtraSpecMaxDisplayWidth).Length;
 
     /// <summary>
     /// 首行 = 标签 + 内容；续行 = 与标签等显示宽度的空格 + 内容（对齐到冒号后）。
@@ -423,7 +426,7 @@ public class QuotationExcelService
 
     private void PlaceSignature(WriteContext ctx, string? signatureUrl)
     {
-        ctx.InsertPageBreakIfNeeded(7);
+        ctx.BeginFooterBlock();
         var npoiRow = ctx.Row + 12;
         // 对齐老系统签字锚点（约 3 行高），避免签名图过大压住签章区文字
         TryAddPicture(ctx, npoiRow, signatureUrl, maxWidth: 90, maxHeight: 48);
@@ -501,45 +504,79 @@ public class QuotationExcelService
             WriteBlank(ctx);
     }
 
-    private static int EstimateMotorRows(QuotationDetailLineDto item, Labels L)
+    /// <summary>
+    /// 按产品块分页：表头行（含第 18 行表格列头）与首个产品块绑定，每个产品的全部行不可拆，
+    /// 页脚/签章块也不可拆。容量用模板页边距与列宽估算。
+    /// 不用打印标题行（它会让「只剩页脚」的页也印表头），而是只给续页上有产品的断点插入一份表头副本。
+    /// 分页符落在块首行之前（Excel 行号 = 块首行 - 1），不会再把产品拦腰截断。
+    /// </summary>
+    private static void ApplyPagination(IXLWorksheet ws, WriteContext ctx)
     {
-        var text = 8;
-        text += ExtraSpecDisplayLines(L.BatteryCapacity, item.Battery_Capacity);
-        text += ExtraSpecDisplayLines(L.Exclude, item.Exclude_text);
-        text += ExtraSpecDisplayLines(L.Note, item.Note);
-        if (SplitDisplay(L.PowerSupply + item.Power_supply, 50).Length > 1) text++;
-        var pic = LegacyFileUrl.IsBlankOrPlaceholder(item.Quotation_logo) ? 0 : PictureRows;
-        return Math.Max(text, pic) + 1;
-    }
+        if (ctx.Blocks.Count == 0)
+            return;
+        var capacity = ExcelPagination.EstimatePageCapacity(ws, ExcelPagination.DefaultPageSafety);
+        if (capacity <= 0)
+            return;
 
-    private static int EstimateRemoteRows(QuotationDetailLineDto item, Labels L)
-    {
-        var text = 5;
-        text += ExtraSpecDisplayLines(L.Note, item.Note);
-        if (SplitDisplay(L.RemoteType + item.Remote_controller_type, 50).Length > 1) text++;
-        var pic = LegacyFileUrl.IsBlankOrPlaceholder(item.Quotation_logo) ? 0 : PictureRows;
-        return Math.Max(text, pic) + 1;
-    }
+        var lastRow = ExcelPagination.LastTableRow(ws);
+        var firstBlockEnd = ctx.Blocks[0].EndExcelRow;
+        var units = new List<ExcelPagination.PageUnit>();
+        // 表头（公司抬头、客户信息、感谢语 + 表格列头）与首个产品块同页
+        units.Add(new ExcelPagination.PageUnit(1, firstBlockEnd,
+            ExcelPagination.MeasureRowHeights(ws, 1, firstBlockEnd)));
+        for (var i = 1; i < ctx.Blocks.Count; i++)
+        {
+            var (start, end) = ctx.Blocks[i];
+            units.Add(new ExcelPagination.PageUnit(start, end,
+                ExcelPagination.MeasureRowHeights(ws, start, end)));
+        }
 
-    private static int EstimateCbRows(QuotationDetailLineDto item, Labels L)
-    {
-        var text = 7 + ExtraSpecDisplayLines(L.Note, item.Note);
-        var pic = LegacyFileUrl.IsBlankOrPlaceholder(item.Quotation_logo) ? 0 : PictureRows;
-        return Math.Max(text, pic) + 1;
-    }
+        var productBlocks = ctx.Blocks
+            .Take(Math.Max(0, ctx.Blocks.Count - 1))
+            .Select(b => b.StartExcelRow)
+            .ToHashSet();
+        var headerHeight = ExcelPagination.MeasureRowHeights(ws, TableHeaderExcelRow, TableHeaderExcelRow);
 
-    private static int EstimatePrRows(QuotationDetailLineDto item, Labels L)
-    {
-        var text = 4 + ExtraSpecDisplayLines(L.Note, item.Note);
-        var pic = LegacyFileUrl.IsBlankOrPlaceholder(item.Quotation_logo) ? 0 : PictureRows;
-        return Math.Max(text, pic) + 1;
-    }
+        // 续页以产品块开头时会插入一份表头副本，可用高度要扣掉表头高度；只剩页脚的页不插表头，按整页容量算
+        double CapacityForPage(int startRow) => startRow > firstBlockEnd && productBlocks.Contains(startRow)
+            ? Math.Max(0, capacity - headerHeight)
+            : capacity;
 
-    private static int EstimateAccessoryRows(QuotationDetailLineDto item, Labels L)
-    {
-        var text = 1 + ExtraSpecDisplayLines(L.Note, item.Note);
-        var pic = LegacyFileUrl.IsBlankOrPlaceholder(item.Quotation_logo) ? 0 : PictureRows;
-        return Math.Max(text, pic) + 1;
+        var breaks = ExcelPagination.ComputePageBreaks(
+            units, capacity, firstRow: 1, lastRow, capacityForPage: CapacityForPage);
+        if (breaks.Count == 0)
+            return;
+
+        var breaksNeedingHeader = breaks
+            .Where(b => productBlocks.Contains(b + 1))
+            .ToList();
+
+        // 从后往前插，避免前面的插入行号变化影响后面的断点；分页符在断点行之后，插入不会改变断点位置
+        var headerInsertRows = breaksNeedingHeader
+            .Select(b => b + 1)
+            .OrderBy(r => r)
+            .ToList();
+        for (var i = breaksNeedingHeader.Count - 1; i >= 0; i--)
+        {
+            var breakRow = breaksNeedingHeader[i];
+            ws.Row(breakRow + 1).InsertRowsAbove(1);
+            var headerRow = ws.Row(breakRow + 1);
+            for (var c = 1; c <= 21; c++)
+            {
+                var src = ws.Cell(TableHeaderExcelRow, c);
+                var dst = headerRow.Cell(c);
+                dst.Style = src.Style;
+                dst.SetValue(src.GetFormattedString());
+            }
+            headerRow.Height = headerHeight;
+        }
+
+        // 插入表头行会把其后所有行下移，分页符位置也要同步加上前面已插入的行数
+        foreach (var breakRow in breaks)
+        {
+            var shift = headerInsertRows.Count(r => r <= breakRow);
+            ws.PageSetup.AddHorizontalPageBreak(breakRow + shift);
+        }
     }
 
     private static void ApplyPrintLayout(IXLWorksheet ws)
@@ -711,15 +748,56 @@ public class QuotationExcelService
             Ws = ws;
             Images = images;
             Row = DetailStartNpoi;
-            Remaining = RowsPerPage - DetailStartNpoi;
         }
 
         public IXLWorksheet Ws { get; }
         public Dictionary<string, byte[]> Images { get; }
+        /// <summary>当前写入行（NPOI 0 基，等于 Excel 行号 - 1）。</summary>
         public int Row { get; private set; }
-        public int Remaining { get; private set; }
         public int ProductCount { get; set; }
         public int PicSeq { get; set; }
+
+        /// <summary>已写入的不可拆块（Excel 1 基起止行）：每个产品的全部行，最后是页脚/签字块。</summary>
+        public List<(int StartExcelRow, int EndExcelRow)> Blocks { get; } = new();
+
+        private int _blockStartNpoi = -1;
+
+        public void BeginBlock()
+        {
+            CloseBlock();
+            _blockStartNpoi = Row;
+        }
+
+        public void CloseBlock()
+        {
+            if (_blockStartNpoi < 0 || Row <= _blockStartNpoi)
+                return;
+            // Row 是下一个待写行（0 基），已写内容的最后一行是 Excel 行号 Row
+            Blocks.Add((_blockStartNpoi + 1, Row));
+            _blockStartNpoi = -1;
+        }
+
+        public void BeginFooterBlock()
+        {
+            CloseBlock();
+            _blockStartNpoi = Row;
+            FooterStartExcelRow = Row + 1;
+        }
+
+        /// <summary>页脚块起点（Excel 行号），未调用过 BeginFooterBlock 时为 0。</summary>
+        public int FooterStartExcelRow { get; private set; }
+
+        /// <summary>把所有已写内容规整成最后的不可拆块：页脚（含签字图锚点）一直延伸到表格末行。</summary>
+        public void CompleteBlocks(int lastRow)
+        {
+            CloseBlock();
+            if (FooterStartExcelRow <= 0)
+            {
+                FooterStartExcelRow = Row + 1;
+            }
+            var end = Math.Max(lastRow, FooterStartExcelRow + 12);
+            Blocks.Add((FooterStartExcelRow, end));
+        }
 
         public void InsertBlankAfter()
         {
@@ -735,16 +813,6 @@ public class QuotationExcelService
         public void Advance()
         {
             Row++;
-            Remaining--;
-        }
-
-        public void InsertPageBreakIfNeeded(int itemRows)
-        {
-            if (itemRows > Remaining && Remaining > 0)
-            {
-                Ws.PageSetup.AddHorizontalPageBreak(Row + 1);
-                Remaining = RowsPerPage;
-            }
         }
     }
 

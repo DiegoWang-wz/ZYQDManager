@@ -64,19 +64,24 @@ public class CustomsAndPackingExcelService
         if (lists.Count == 0)
             throw new InvalidOperationException("装箱单无数据，请先保存");
 
-        await _base.ApplyPackingBasicDataAsync(lists, ct);
-        var missingSap = lists.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.SAP_order_NO));
-        if (missingSap is not null)
+        // 内销装箱单（来源 var6=内销合同）：按内销口径取合同基础数据，只支持生产模板。
+        var domestic = CustomsAndPackingService.IsDomestic(lists[0]);
+        await _base.ApplyPackingBasicDataAsync(lists, ct, domestic);
+        if (!domestic)
         {
-            var name = string.IsNullOrWhiteSpace(missingSap.materialNo) ? "有明细行" : $"物料 {missingSap.materialNo}";
-            throw new InvalidOperationException($"{name} 未填 SAP订单，请补全后再导出");
-        }
+            var missingSap = lists.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.SAP_order_NO));
+            if (missingSap is not null)
+            {
+                var name = string.IsNullOrWhiteSpace(missingSap.materialNo) ? "有明细行" : $"物料 {missingSap.materialNo}";
+                throw new InvalidOperationException($"{name} 未填 SAP订单，请补全后再导出");
+            }
 
-        if (type is "报关" or "生产")
-        {
-            var issues = await FindMissingNameplateTypesAsync(lists, ct);
-            if (issues.Count > 0)
-                throw new InvalidOperationException(FormatNameplateTypeIssues(issues));
+            if (type is "报关" or "生产")
+            {
+                var issues = await FindMissingNameplateTypesAsync(lists, ct);
+                if (issues.Count > 0)
+                    throw new InvalidOperationException(FormatNameplateTypeIssues(issues));
+            }
         }
 
         foreach (var row in lists)
@@ -85,7 +90,7 @@ public class CustomsAndPackingExcelService
 
         var main = lists[0];
         var images = await DownloadImagesAsync(lists, ct);
-        var path = ResolveTemplatePath(type);
+        var path = domestic ? ResolveDomesticTemplatePath() : ResolveTemplatePath(type);
 
         using var wb = new XLWorkbook(path);
         wb.CalculateMode = XLCalculateMode.Auto;
@@ -93,17 +98,24 @@ public class CustomsAndPackingExcelService
         var ws = wb.Worksheet(1);
         _formulaCache.Clear();
 
-        switch (type)
+        if (domestic)
         {
-            case "客户":
-                await FillCustomerAsync(ws, main, lists, images, ct);
-                break;
-            case "生产":
-                await FillProductAsync(ws, main, lists, images, ct);
-                break;
-            default:
-                await FillCustomsAsync(ws, main, lists, images, ct);
-                break;
+            await FillDomesticProductAsync(ws, main, lists, images, ct);
+        }
+        else
+        {
+            switch (type)
+            {
+                case "客户":
+                    await FillCustomerAsync(ws, main, lists, images, ct);
+                    break;
+                case "生产":
+                    await FillProductAsync(ws, main, lists, images, ct);
+                    break;
+                default:
+                    await FillCustomsAsync(ws, main, lists, images, ct);
+                    break;
+            }
         }
 
         using var ms = new MemoryStream();
@@ -281,10 +293,17 @@ public class CustomsAndPackingExcelService
     {
         type = NormalizeType(type);
         var parts = new List<string>();
-        var country = Sanitize(main.Customer_destination_country);
+        // 内销固定目的国=中国，文件名不带目的国，口径与模板标题「客户简称 SAP订单号 装箱单」一致。
+        var domestic = CustomsAndPackingService.IsDomestic(main);
+        var country = domestic ? "" : Sanitize(main.Customer_destination_country);
         var client = Sanitize(main.ClientName);
         if (country.Length > 0) parts.Add(country);
         if (client.Length > 0) parts.Add(client);
+        if (domestic)
+        {
+            var contract = Sanitize(main.PIcotract_code);
+            if (contract.Length > 0) parts.Add(contract);
+        }
 
         var orders = (orderNos ?? [])
             .Append(main.SAP_order_NO)
@@ -306,6 +325,17 @@ public class CustomsAndPackingExcelService
         return name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase)
             ? name[..^5] + ".pdf"
             : name + ".pdf";
+    }
+
+    private string ResolveDomesticTemplatePath()
+    {
+        var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
+            ? Path.Combine(_env.ContentRootPath, "wwwroot")
+            : _env.WebRootPath;
+        var path = Path.Combine(webRoot, "Templates", "内销", "装箱单模板-生产.xlsx");
+        if (File.Exists(path))
+            return path;
+        throw new FileNotFoundException("未找到内销装箱单模板，请确认文件在 wwwroot/Templates/内销/装箱单模板-生产.xlsx");
     }
 
     private string ResolveTemplatePath(string type)
@@ -539,6 +569,103 @@ public class CustomsAndPackingExcelService
             MergeSame(ws, lists.Select(x => x.Pallet_code).ToList(), [1], dataNpoi + 1);
     }
 
+    /// <summary>
+    /// 内销生产装箱单（模板 wwwroot/Templates/内销/装箱单模板-生产.xlsx）：
+    /// 19 列，第 3 行为数据行，第 4 行为 *TOTAL 合计行（插行后随之下移）。
+    /// A 客户外箱标志 / B 箱唛1 / C 箱唛2 / D 铭牌 / E 镭雕 / F 客户PO号 / G 客户型号 /
+    /// H SAP订单号 / I SAP物料代码 / J 物料名称 / K 数量 / L 打包方式 / M 箱数 /
+    /// N 纸箱尺寸 / O 净重 / P 毛重 / Q 总净重 / R 总毛重 / S 体积。
+    /// </summary>
+    private async Task FillDomesticProductAsync(
+        IXLWorksheet ws,
+        ZyqdCustomsAndPackingModel main,
+        List<ZyqdCustomsAndPackingModel> lists,
+        Dictionary<string, byte[]> images,
+        CancellationToken ct)
+    {
+        const int dataNpoi = 2; // Excel row 3
+        EnsureRows(ws, dataNpoi + 1, lists.Count);
+
+        var title = BuildDomesticTitle(main, lists);
+        var typeMap = await LoadNameplateTypeMapAsync(lists, ct, domestic: true);
+        for (var i = 0; i < lists.Count; i++)
+        {
+            var item = lists[i];
+            var r = dataNpoi + i;
+
+            // A 客户外箱标志
+            if (!TryPicture(ws, images, item.Customer_outer_box_logo, r, 0))
+            {
+                var logoRaw = (item.Customer_outer_box_logo ?? "").Trim();
+                Set(ws, r, 0, string.Equals(logoRaw, "N/A", StringComparison.OrdinalIgnoreCase) ? "N/A" : "");
+            }
+
+            // B 箱唛1 / C 箱唛2
+            if (!TryPicture(ws, images, item.Box_label_url, r, 1))
+                Set(ws, r, 1, await ResolveBoxLabelAsync(item, prefer2: false, ct, domestic: true));
+            if (!TryPicture(ws, images, item.Box_label_url2, r, 2))
+                Set(ws, r, 2, await ResolveBoxLabelAsync(item, prefer2: true, ct, domestic: true));
+
+            // D 铭牌图片（无图写「无」）；E 镭雕 = 合同基础的铭牌类型（镭雕铭牌 / 打印贴纸 / 外购铭牌）。
+            // 内销基础数据不少铭牌是 WPS 内嵌图片公式（=DISPIMG(...)）取不到图片本体，
+            // 但类型已维护，E 列仍按类型输出，避免工艺信息丢失。
+            var (npUrl1, npType1, npUrl2, npType2) = LookupNameplate(typeMap, item);
+            var npUrl = !string.IsNullOrWhiteSpace(npUrl1) ? npUrl1 : npUrl2;
+            var npType = !string.IsNullOrWhiteSpace(npUrl1) ? npType1 : npType2;
+            var hasNp = TryPicture(ws, images, npUrl, r, 3);
+            if (!hasNp)
+                Set(ws, r, 3, "无");
+            Set(ws, r, 4, npType);
+
+            Set(ws, r, 5, item.Client_poNo); // F 客户PO号
+            // G 客户型号：内销基础数据常填在 materiaCust，materialModel 为空时回退
+            Set(ws, r, 6, FirstNonBlank(item.materialModel, item.materiaCust));
+            Set(ws, r, 7, item.SAP_order_NO); // H *SAP订单号
+            Set(ws, r, 8, item.materialNo);   // I *SAP物料代码
+            Set(ws, r, 9, item.materialName); // J *物料名称
+            SetNum(ws, r, 10, item.qty, "General"); // K *数量
+            Set(ws, r, 11, FormatPacking(item));    // L 打包方式
+            SetNum(ws, r, 12, item.box_qty, "General"); // M *箱数
+            Set(ws, r, 13, item.Carton_Size);            // N 纸箱尺寸
+            SetNum(ws, r, 14, item.Net_weight, "0.00");        // O *净重
+            SetNum(ws, r, 15, item.gross_weight, "0.00");      // P *毛重
+            SetNum(ws, r, 16, item.total_Net_weight, "0.00");  // Q 总净重
+            SetNum(ws, r, 17, item.total_gross_weight, "0.00"); // R 总毛重
+            SetNum(ws, r, 18, item.volume, "0.00");            // S *体积
+        }
+
+        var totalRow = dataNpoi + lists.Count;
+        SetNum(ws, totalRow, 10, main.all_qty, "General");
+        SetNum(ws, totalRow, 12, main.all_box_qty, "General");
+        SetNum(ws, totalRow, 16, main.all_total_Net_weight, "0.00");
+        SetNum(ws, totalRow, 17, main.all_total_gross_weight, "0.00");
+        SetNum(ws, totalRow, 18, main.all_volume, "0.00");
+        Set(ws, 0, 0, title);
+    }
+
+    private static string BuildDomesticTitle(ZyqdCustomsAndPackingModel main, List<ZyqdCustomsAndPackingModel> lists)
+    {
+        var client = (main.ClientName ?? "").Trim();
+        var sap = string.Join("+", lists
+            .Select(x => (x.SAP_order_NO ?? "").Trim())
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase));
+        var title = client;
+        if (sap.Length > 0)
+            title = title.Length > 0 ? title + " " + sap : sap;
+        return title + "  装箱单";
+    }
+
+    private static string? FirstNonBlank(params string?[] values)
+    {
+        foreach (var v in values)
+        {
+            if (!string.IsNullOrWhiteSpace(v))
+                return v.Trim();
+        }
+        return null;
+    }
+
     private async Task<string?> ResolveInvoiceNoAsync(HashSet<string> invoiceNos, CancellationToken ct)
     {
         if (invoiceNos.Count == 0) return null;
@@ -554,7 +681,8 @@ public class CustomsAndPackingExcelService
         return candidates;
     }
 
-    private async Task<string?> ResolveBoxLabelAsync(ZyqdCustomsAndPackingModel item, bool prefer2, CancellationToken ct)
+    private async Task<string?> ResolveBoxLabelAsync(
+        ZyqdCustomsAndPackingModel item, bool prefer2, CancellationToken ct, bool domestic = false)
     {
         var stored = prefer2 ? item.Box_label2 : item.Box_label;
         if (string.IsNullOrWhiteSpace(stored))
@@ -565,9 +693,13 @@ public class CustomsAndPackingExcelService
         if (client.Length == 0 || mat.Length == 0)
             return stored;
 
-        var bas = await _db.CotractBases.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.ClientNo == client && x.materialNo == mat
-                && (x.deleteSigh == null || x.deleteSigh != "X"), ct);
+        var query = _db.CotractBases.AsNoTracking()
+            .Where(x => x.ClientNo == client && x.materialNo == mat
+                && (x.deleteSigh == null || x.deleteSigh != "X"));
+        query = domestic
+            ? CotractBaseService.ApplyDomesticBaseScope(query)
+            : CotractBaseService.ApplyExternalBaseScope(query);
+        var bas = await query.FirstOrDefaultAsync(ct);
         if (bas is null) return stored;
         var raw = prefer2 ? bas.Box_label2 : bas.Box_label;
         return string.IsNullOrWhiteSpace(raw) ? stored : raw;
@@ -581,14 +713,16 @@ public class CustomsAndPackingExcelService
             .Where(x => x.DocumentGuid == documentGuid && x.deleteSigh != "X")
             .OrderBy(x => x.Id)
             .ToListAsync(ct);
-        await _base.ApplyPackingBasicDataAsync(lists, ct);
-        return await FindMissingNameplateTypesAsync(lists, ct);
+        if (lists.Count == 0) return [];
+        var domestic = CustomsAndPackingService.IsDomestic(lists[0]);
+        await _base.ApplyPackingBasicDataAsync(lists, ct, domestic);
+        return await FindMissingNameplateTypesAsync(lists, ct, domestic);
     }
 
     public async Task<IReadOnlyList<NameplateTypeExportIssue>> FindMissingNameplateTypesAsync(
-        List<ZyqdCustomsAndPackingModel> lists, CancellationToken ct = default)
+        List<ZyqdCustomsAndPackingModel> lists, CancellationToken ct = default, bool domestic = false)
     {
-        var map = await LoadNameplateTypeMapAsync(lists, ct);
+        var map = await LoadNameplateTypeMapAsync(lists, ct, domestic);
         var issues = new List<NameplateTypeExportIssue>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -632,17 +766,22 @@ public class CustomsAndPackingExcelService
 
     /// <summary>按客户+物料从合同基础批量取铭牌图片和类型。</summary>
     private async Task<Dictionary<string, NameplateInfo>> LoadNameplateTypeMapAsync(
-        List<ZyqdCustomsAndPackingModel> lists, CancellationToken ct)
+        List<ZyqdCustomsAndPackingModel> lists, CancellationToken ct, bool domestic = false)
     {
         var clientNos = lists.Select(x => (x.ClientNo ?? "").Trim()).Where(x => x.Length > 0).Distinct().ToList();
         var matNos = lists.Select(x => (x.materialNo ?? "").Trim()).Where(x => x.Length > 0).Distinct().ToList();
         if (clientNos.Count == 0 || matNos.Count == 0)
             return new Dictionary<string, NameplateInfo>(StringComparer.OrdinalIgnoreCase);
 
-        var rows = await _db.CotractBases.AsNoTracking()
+        var query = _db.CotractBases.AsNoTracking()
             .Where(x => x.ClientNo != null && x.materialNo != null
                         && clientNos.Contains(x.ClientNo) && matNos.Contains(x.materialNo)
-                        && (x.deleteSigh == null || x.deleteSigh != "X"))
+                        && (x.deleteSigh == null || x.deleteSigh != "X"));
+        query = domestic
+            ? CotractBaseService.ApplyDomesticBaseScope(query)
+            : CotractBaseService.ApplyExternalBaseScope(query);
+
+        var rows = await query
             .Select(x => new
             {
                 x.Id, x.ClientNo, x.materialNo,

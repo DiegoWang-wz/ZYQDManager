@@ -234,6 +234,26 @@ public static class DbSchema
         {
             logger.LogError(ex, "Ensure T_ZYQD_ApprovalFlow PrevStepCode failed");
         }
+
+        try
+        {
+            await EnsureMotorLxInputPowerOtherAsync(db, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Ensure T_ZYQD_Motor_LX InputPowerOther failed");
+        }
+    }
+
+    /// <summary>立项单输入电源「其它」文本列（幂等）。</summary>
+    private static async Task EnsureMotorLxInputPowerOtherAsync(SqlServerDbContext db, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlRawAsync("""
+            IF OBJECT_ID(N'dbo.T_ZYQD_Motor_LX', N'U') IS NULL RETURN;
+
+            IF COL_LENGTH(N'dbo.T_ZYQD_Motor_LX', N'InputPowerOther') IS NULL
+                ALTER TABLE dbo.T_ZYQD_Motor_LX ADD InputPowerOther NVARCHAR(100) NULL;
+            """, ct);
     }
 
     /// <summary>

@@ -30,6 +30,7 @@ public static class MotorDocKeys
     public const string Function = "function";
 
     public const string PowerSupply = "powerSupply";
+    public const string PowerSupplyOther = "powerSupplyOther";
     public const string InternalBattery = "internalBattery";
     public const string BatteryType = "batteryType";
     public const string BatteryCapacity = "batteryCapacity";
@@ -406,7 +407,7 @@ public static class MotorDocRequired
         Need("RF信号距离", MotorDocKeys.RfDistance);
         Need("智能模块", MotorDocKeys.SmartModule);
         Need("功能", MotorDocKeys.Function, "functionOther");
-        Need("输入电源", MotorDocKeys.PowerSupply);
+        Need("输入电源", MotorDocKeys.PowerSupply, MotorDocKeys.PowerSupplyOther);
         Need("内置锂电", MotorDocKeys.InternalBattery);
         if (builtInBattery)
         {

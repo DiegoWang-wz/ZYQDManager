@@ -1146,6 +1146,7 @@ public class MotorLxService
         dest.BuiltInLithiumBatteryCell = src.BuiltInLithiumBatteryCell;
         dest.BuiltInLithiumBattery2 = src.BuiltInLithiumBattery2;
         dest.InputPower = src.InputPower;
+        dest.InputPowerOther = src.InputPowerOther;
         dest.IpLevel = src.IpLevel;
         dest.IpLevelOther = src.IpLevelOther;
         dest.UsageEnv = src.UsageEnv;

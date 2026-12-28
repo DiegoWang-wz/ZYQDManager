@@ -1,0 +1,1019 @@
+@page "/contract-nx-pk/new"
+@page "/contract-nx-pk/{DocumentGuid}"
+@rendermode InteractiveServer
+@inject CustomsAndPackingService Packing
+@inject CustomsAndPackingExcelService PackingExcel
+@inject CotractBaseService CotractBase
+@inject CrmCustomerService Crm
+@inject CentralAuthService Auth
+@inject IJSRuntime JS
+
+<PageTitle>@Title</PageTitle>
+
+<div class="cpk-edit-page">
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary"/>
+    }
+    else
+    {
+        <MudPaper Class="pa-3 cpk-header-panel" Outlined="true">
+            <div class="cpk-form-grid">
+                <MudTextField @bind-Value="_header.ClientNo"
+                              Label="客户编号"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Immediate="true"
+                              OnKeyUp="OnHeaderClientKey"
+                              OnBlur="OnHeaderClientBlurAsync"/>
+                <MudTextField @bind-Value="_header.ClientName" Label="客户名称" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="_busy"/>
+                <MudTextField @bind-Value="_header.PIcotract_code" Label="合同编号" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="_busy"/>
+                <MudTextField @bind-Value="_header.CreatePerson" Label="创建人" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="_busy" ReadOnly="true"/>
+                <MudTextField @bind-Value="_header.packing_list_type" Label="箱单类型" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="true" Disabled="_busy"/>
+                <div class="cpk-form-actions">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="zyqd-btn-save"
+                               StartIcon="@Icons.Material.Filled.Save"
+                               OnClick="SaveAsync" Disabled="_busy">
+                        @(_busy ? "保存中…" : "保存")
+                    </MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy || _isCreate"
+                               StartIcon="@Icons.Material.Filled.TableView"
+                               OnClick="@(() => ExportExcelAsync("生产"))">
+                        导出Excel
+                    </MudButton>
+                </div>
+            </div>
+        </MudPaper>
+
+        <MudPaper Class="pa-2 cpk-picker-panel" Outlined="true">
+            <MudGrid Spacing="2" Class="cpk-picker-grid align-center">
+                <MudItem xs="12" md="12" Class="cpk-picker-left-col">
+                    <div class="cpk-picker-left">
+                        <MudTextField @bind-Value="_productClientNo"
+                                      Label="客户编号"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Dense="true"
+                                      Immediate="true"
+                                      Class="cpk-picker-client"
+                                      Disabled="_busy"
+                                      OnKeyUp="OnProductKey"
+                                      OnBlur="@(() => LoadProductsAsync(showNotify: false))"
+                                      Placeholder="回车查询"/>
+                        <MudAutocomplete T="ZyqdCotractBaseModel"
+                                         @bind-Value="_selectedProduct"
+                                         Label="选择物料"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         Dense="true"
+                                         Class="cpk-picker-product"
+                                         Disabled="_busy"
+                                         Clearable="true"
+                                         ResetValueOnEmptyText="true"
+                                         MaxItems="80"
+                                         SearchFunc="SearchProductsAsync"
+                                         ToStringFunc="@(p => p is null ? "" : ProductLabel(p))"
+                                         Placeholder="@(_products.Count == 0 ? "先填客户号回车（只查内销基础数据）" : "输入物料号/名称/型号筛选")"/>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Class="cpk-picker-add"
+                                   Disabled="_busy || _selectedProduct is null"
+                                   OnClick="AddLineFromBaseAsync">
+                            添加
+                        </MudButton>
+                    </div>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        <MudPaper Class="pa-1 cpk-lines-panel" Outlined="true">
+            <MudTable T="CustomsAndPackingLineDto" Items="_lines" Dense="true" Hover="true" Bordered="true"
+                      Breakpoint="Breakpoint.None" Elevation="0" Class="cpk-line-table"
+                      Height="100%"
+                      SortMode="SortMode.Single">
+                <HeaderContent>
+                    <MudTh Style="width:40px"></MudTh>
+                    <MudTh>客户外箱标志</MudTh>
+                    <MudTh>箱唛1</MudTh>
+                    <MudTh>箱唛2</MudTh>
+                    <MudTh>铭牌</MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.nameplate_type">镭雕</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Client_poNo">客户PO号</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialModel">客户型号</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.SAP_order_NO">SAP订单号</MudTableSortLabel></MudTh>
+                    <MudTh Class="cpk-sticky-l1"><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialNo">SAP物料代码</MudTableSortLabel></MudTh>
+                    <MudTh Class="cpk-sticky-l2"><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialName">物料名称</MudTableSortLabel></MudTh>
+                    <MudTh Class="cpk-sticky-l3"><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.qty">数量</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Packing_method">打包方式</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.box_qty">箱数</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Carton_Size">纸箱尺寸</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Net_weight">净重</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.gross_weight">毛重</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.total_Net_weight">总净重</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.total_gross_weight">总毛重</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.volume">体积</MudTableSortLabel></MudTh>
+                    <MudTh Class="cpk-sticky-ops">操作</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    @{
+                        var line = context;
+                    }
+                    <MudTd>
+                        <MudCheckBox T="bool" Dense="true" Value="line.Selected"
+                                     ValueChanged="v => { line.Selected = v; SyncSelectAll(); }"
+                                     Disabled="_busy"/>
+                    </MudTd>
+                    <MudTd Class="cpk-img-cell">
+                        <CpkLineImg Label="客户外箱标志" Value="@line.Customer_outer_box_logo" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd Class="cpk-img-cell">
+                        <CpkLineImg Label="箱唛1" Value="@line.Box_label_url" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd Class="cpk-img-cell">
+                        <CpkLineImg Label="箱唛2" Value="@line.Box_label_url2" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd Class="cpk-img-cell">
+                        <CpkLineImg Label="铭牌" Value="@NameplatePreviewUrl(line)" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitText Value="@NameplateType(line)" ReadOnly="true" MinChars="4"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitText Value="@line.Client_poNo" ValueChanged="v => line.Client_poNo = v" Disabled="_busy"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitText Value="@CustomerModel(line)" ReadOnly="true" MinChars="6"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitText Value="@line.SAP_order_NO" ValueChanged="v => line.SAP_order_NO = v" Disabled="_busy" MinChars="8"/>
+                    </MudTd>
+                    <MudTd Class="cpk-sticky-l1">
+                        <div class="cpk-sticky-clip cpk-multiline-clip">
+                            @if (line.BaseId > 0)
+                            {
+                                <a class="cpk-mat-link"
+                                   href="@($"/contract-base/{line.BaseId}")"
+                                   @onclick:preventDefault
+                                   @onclick="@(async () => await TabNav.OpenAsync($"/contract-base/{line.BaseId}"))">
+                                    <div class="cpk-mat-text">@line.materialNo</div>
+                                </a>
+                            }
+                            else
+                            {
+                                <div class="cpk-mat-text">@line.materialNo</div>
+                            }
+                        </div>
+                    </MudTd>
+                    <MudTd Class="cpk-sticky-l2">
+                        <div class="cpk-sticky-clip cpk-multiline-clip">
+                            <div class="cpk-mat-text">@line.materialName</div>
+                        </div>
+                    </MudTd>
+                    <MudTd Class="cpk-sticky-l3">
+                        <div class="cpk-sticky-clip">
+                            <CpkFitNum Value="line.qty" ValueChanged="v => OnLineChanged(line, () => line.qty = v)" Disabled="_busy"/>
+                        </div>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitText Value="@FormatPacking(line)" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitNum Value="line.box_qty" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitText Value="@line.Carton_Size" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitNum Value="line.Net_weight" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitNum Value="line.gross_weight" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitNum Value="line.total_Net_weight" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitNum Value="line.total_gross_weight" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitNum Value="line.volume" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd Class="cpk-sticky-ops">
+                        <div class="cpk-sticky-clip cpk-ops-clip">
+                            <MudStack Row="true" Spacing="0" Class="cpk-ops-stack">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                               Disabled="_busy" OnClick="@(() => RemoveLine(line))"/>
+                            </MudStack>
+                        </div>
+                    </MudTd>
+                </RowTemplate>
+                <FooterContent>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd Class="cpk-sticky-l1"></MudTd>
+                    <MudTd Class="cpk-sticky-l2 cpk-summary-label">数据汇总</MudTd>
+                    <MudTd Class="cpk-sticky-l3">
+                        <div class="cpk-sticky-clip">
+                            <CpkFitNum Value="_header.all_qty" ReadOnly="true"/>
+                        </div>
+                    </MudTd>
+                    <MudTd></MudTd>
+                    <MudTd><CpkFitNum Value="_header.all_box_qty" ReadOnly="true"/></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
+                    <MudTd><CpkFitNum Value="_header.all_total_Net_weight" ReadOnly="true"/></MudTd>
+                    <MudTd><CpkFitNum Value="_header.all_total_gross_weight" ReadOnly="true"/></MudTd>
+                    <MudTd><CpkFitNum Value="_header.all_volume" ReadOnly="true"/></MudTd>
+                    <MudTd Class="cpk-sticky-ops"></MudTd>
+                </FooterContent>
+            </MudTable>
+        </MudPaper>
+    }
+</div>
+
+<style>
+    .cpk-edit-page {
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+        gap: 8px;
+    }
+    .cpk-header-panel { flex: 0 0 auto; }
+    .cpk-picker-panel { flex: 0 0 auto; }
+    .cpk-picker-grid { width: 100%; margin: 0 !important; }
+    .cpk-picker-left-col { display: flex !important; align-items: center; min-width: 0; }
+    .cpk-picker-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-width: 0;
+    }
+    .cpk-picker-client { width: 120px; flex: 0 0 120px; }
+    .cpk-picker-product {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        width: auto !important;
+        max-width: none !important;
+    }
+    .cpk-picker-left > .mud-input-control {
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+    }
+    .cpk-picker-product.mud-input-control,
+    .cpk-picker-product .mud-input-control {
+        width: 100% !important;
+        max-width: none !important;
+    }
+    .cpk-picker-add { flex: 0 0 auto; white-space: nowrap; }
+    .cpk-form-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 8px 12px;
+        align-items: end;
+    }
+    .cpk-form-actions {
+        grid-column: auto / -1;
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        min-height: 40px;
+        width: 100%;
+    }
+    .cpk-form-actions > * { flex: 0 0 auto !important; width: auto !important; display: inline-flex !important; }
+    .cpk-form-actions .mud-button-root { width: auto !important; }
+    .cpk-lines-panel {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+    .cpk-line-table .mud-table-foot .mud-table-cell {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        background-color: var(--mud-palette-background-grey, #f5f5f5) !important;
+        font-weight: 600;
+        white-space: nowrap;
+        vertical-align: middle;
+        text-align: center !important;
+        padding: 4px 6px !important;
+        box-shadow: 0 -1px 0 var(--mud-palette-lines-default, #e0e0e0);
+    }
+    .cpk-line-table .mud-table-foot .mud-table-cell.cpk-summary-label {
+        text-align: left !important;
+        padding-left: 12px !important;
+    }
+    .cpk-line-table .mud-table-foot .mud-table-cell.cpk-sticky-l1,
+    .cpk-line-table .mud-table-foot .mud-table-cell.cpk-sticky-l2,
+    .cpk-line-table .mud-table-foot .mud-table-cell.cpk-sticky-l3,
+    .cpk-line-table .mud-table-foot .mud-table-cell.cpk-sticky-ops {
+        background-color: var(--mud-palette-background-grey, #f5f5f5) !important;
+        z-index: 9;
+    }
+    .cpk-line-table {
+        flex: 1 1 0 !important;
+        min-height: 0 !important;
+        height: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
+    }
+    .cpk-line-table .mud-table-container {
+        flex: 1 1 0 !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow: auto !important;
+    }
+    .cpk-line-table .mud-table-head .mud-table-cell {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background-color: var(--mud-palette-surface, #fff) !important;
+        box-shadow: 0 1px 0 var(--mud-palette-lines-default, #e0e0e0);
+        white-space: nowrap;
+        text-align: center !important;
+    }
+    .cpk-line-table table,
+    .cpk-line-table .mud-table-root {
+        table-layout: auto !important;
+        width: max-content !important;
+        min-width: 100%;
+        border-collapse: separate !important;
+        border-spacing: 0 !important;
+    }
+    .cpk-line-table .mud-table-body .mud-table-cell {
+        white-space: nowrap;
+        vertical-align: middle;
+        text-align: center !important;
+        width: 1%;
+        padding: 4px 6px !important;
+        background-color: var(--mud-palette-surface, #fff);
+    }
+    .cpk-line-table .mud-table-body .mud-table-cell > * {
+        margin-left: auto;
+        margin-right: auto;
+    }
+    .cpk-img-cell {
+        min-width: 104px;
+        width: auto !important;
+        vertical-align: middle !important;
+        white-space: normal !important;
+        text-align: center !important;
+    }
+    .cpk-line-table {
+        --cpk-l1-w: 160px;
+        --cpk-l2-w: 220px;
+        --cpk-l3-w: 72px;
+        --cpk-ops-w: 56px;
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-l1,
+    .cpk-line-table .mud-table-cell.cpk-sticky-l2,
+    .cpk-line-table .mud-table-cell.cpk-sticky-l3,
+    .cpk-line-table .mud-table-cell.cpk-sticky-ops {
+        position: sticky !important;
+        background-color: var(--mud-palette-surface, #fff) !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-l1 {
+        left: 0 !important;
+        z-index: 4;
+        width: var(--cpk-l1-w) !important;
+        min-width: var(--cpk-l1-w) !important;
+        max-width: var(--cpk-l1-w) !important;
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-l2 {
+        left: var(--cpk-l1-w) !important;
+        z-index: 4;
+        width: var(--cpk-l2-w) !important;
+        min-width: var(--cpk-l2-w) !important;
+        max-width: var(--cpk-l2-w) !important;
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-l3 {
+        left: calc(var(--cpk-l1-w) + var(--cpk-l2-w)) !important;
+        z-index: 4;
+        width: var(--cpk-l3-w) !important;
+        min-width: var(--cpk-l3-w) !important;
+        max-width: var(--cpk-l3-w) !important;
+        box-shadow: 4px 0 8px -4px rgba(0, 0, 0, 0.14);
+    }
+    .cpk-line-table .mud-table-cell .cpk-sticky-clip {
+        width: 0;
+        min-width: 100%;
+        max-width: 100%;
+        overflow: hidden;
+        margin-left: auto;
+        margin-right: auto;
+    }
+    .cpk-line-table .mud-table-cell .cpk-multiline-clip { overflow: visible; }
+    .cpk-mat-text {
+        min-height: 28px;
+        line-height: 1.4;
+        padding: 4px 8px;
+        word-break: break-all;
+        white-space: pre-wrap;
+        font-size: 12px;
+        color: var(--mud-palette-text-primary, #333);
+        background: #fff;
+        border: 1px solid var(--mud-palette-lines-default, #e0e0e0);
+        border-radius: 4px;
+        box-sizing: border-box;
+        width: 100%;
+    }
+    a.cpk-mat-link {
+        display: block;
+        text-decoration: none;
+        color: var(--mud-palette-primary, #594ae2);
+    }
+    a.cpk-mat-link .cpk-mat-text {
+        color: var(--mud-palette-primary, #594ae2);
+        border-color: var(--mud-palette-primary, #594ae2);
+        background: #f7f5ff;
+        cursor: pointer;
+    }
+    a.cpk-mat-link:hover .cpk-mat-text {
+        background: #ede9fe;
+        text-decoration: underline;
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-l1 .cpk-fit-input,
+    .cpk-line-table .mud-table-cell.cpk-sticky-l2 .cpk-fit-input,
+    .cpk-line-table .mud-table-cell.cpk-sticky-l3 .cpk-fit-input {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-ops {
+        right: 0 !important;
+        z-index: 6;
+        width: var(--cpk-ops-w) !important;
+        min-width: var(--cpk-ops-w) !important;
+        max-width: var(--cpk-ops-w) !important;
+        padding-left: 2px !important;
+        padding-right: 2px !important;
+        border-left: 1px solid var(--mud-palette-lines-default, #e0e0e0);
+        box-shadow: -4px 0 8px -4px rgba(0, 0, 0, 0.14);
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-ops .cpk-ops-clip {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-ops .cpk-ops-stack {
+        justify-content: center !important;
+        align-items: center !important;
+        gap: 0 !important;
+        flex-wrap: nowrap !important;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        margin: 0 !important;
+    }
+    .cpk-line-table .mud-table-cell.cpk-sticky-ops .mud-icon-button {
+        padding: 2px !important;
+        margin: 0 !important;
+        flex: 0 0 auto;
+    }
+    .cpk-line-table .mud-table-head .mud-table-cell.cpk-sticky-l1,
+    .cpk-line-table .mud-table-head .mud-table-cell.cpk-sticky-l2,
+    .cpk-line-table .mud-table-head .mud-table-cell.cpk-sticky-l3,
+    .cpk-line-table .mud-table-head .mud-table-cell.cpk-sticky-ops {
+        top: 0;
+        z-index: 8;
+    }
+    .cpk-line-table .mud-table-body .mud-table-row:hover .mud-table-cell.cpk-sticky-l1,
+    .cpk-line-table .mud-table-body .mud-table-row:hover .mud-table-cell.cpk-sticky-l2,
+    .cpk-line-table .mud-table-body .mud-table-row:hover .mud-table-cell.cpk-sticky-l3,
+    .cpk-line-table .mud-table-body .mud-table-row:hover .mud-table-cell.cpk-sticky-ops {
+        background-color: #eeeeee !important;
+    }
+</style>
+
+@code {
+    [Parameter] public string? DocumentGuid { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? FromContractGuid { get; set; }
+
+    private bool _loading = true;
+    private bool _busy;
+    private bool _isCreate;
+    private string? _residentGuid;
+    private ZyqdCustomsAndPackingModel _header = new();
+    private List<CustomsAndPackingLineDto> _lines = [];
+    private string? _cleanFingerprint;
+    private int _tempSeq;
+    private bool _selectAll;
+    private string? _productClientNo;
+    private ZyqdCotractBaseModel? _selectedProduct;
+    private List<ZyqdCotractBaseModel> _products = [];
+
+    private bool IsDirectCreate => _isCreate && string.IsNullOrWhiteSpace(FromContractGuid);
+    private string Title => _isCreate
+        ? (IsDirectCreate ? "新建内销装箱单（直接制作）" : "新建内销装箱单（来自内销合同）")
+        : "编辑内销装箱单";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var pathGuid = (DocumentGuid ?? "").Trim();
+        if (pathGuid.Length > 0
+            && !string.Equals(pathGuid, "new", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(pathGuid, _residentGuid, StringComparison.OrdinalIgnoreCase))
+        {
+            _isCreate = false;
+            return;
+        }
+
+        _loading = true;
+        try
+        {
+            var from = (FromContractGuid ?? "").Trim();
+            if (string.Equals(pathGuid, "new", StringComparison.OrdinalIgnoreCase) || pathGuid.Length == 0)
+            {
+                _isCreate = true;
+                _residentGuid = null;
+                if (from.Length > 0)
+                    await LoadFromContractAsync(from);
+                else
+                    await LoadBlankAsync();
+            }
+            else
+            {
+                _isCreate = false;
+                await LoadExistingAsync(pathGuid);
+                _residentGuid = pathGuid;
+            }
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("内销装箱单加载失败：" + ex.Message, Severity.Error);
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task LoadBlankAsync()
+    {
+        var empNo = await Auth.GetCurrentEmpNoAsync() ?? "";
+        _header = Packing.CreateBlankDomesticHeader(empNo);
+        _lines = [];
+        _tempSeq = 0;
+        _productClientNo = "";
+        _selectedProduct = null;
+        _products = [];
+        RefreshSummary();
+    }
+
+    private async Task LoadFromContractAsync(string contractGuid)
+    {
+        var rows = await Packing.LoadDraftFromDomesticContractAsync(contractGuid);
+        if (rows.Count == 0)
+        {
+            Notify.Show("未找到内销合同或明细为空", Severity.Warning);
+            _header = Packing.CreateBlankDomesticHeader(await Auth.GetCurrentEmpNoAsync());
+            _lines = [];
+            _tempSeq = 0;
+            SyncProductClientFromHeader();
+            return;
+        }
+        ApplyRows(rows);
+        // 内销口径：目的国=中国、币种=CNY/RMB 的合同基础数据
+        await CotractBase.ApplyPackingBasicDataAsync(_header.ClientNo, _lines, domestic: true);
+        await Packing.FillBaseIdsAsync(_lines, _header.ClientNo, domestic: true);
+        CustomsAndPackingCalc.RecalcAllLines(_lines);
+        RefreshSummary();
+        SyncProductClientFromHeader();
+    }
+
+    private async Task LoadExistingAsync(string guid)
+    {
+        var rows = await Packing.GetByGuidAsync(guid);
+        if (rows.Count == 0)
+        {
+            Notify.Show("内销装箱单不存在", Severity.Warning);
+            NavManager.NavigateTo("/contract-nx-pk");
+            return;
+        }
+        ApplyRows(rows);
+        await CotractBase.ApplyPackingBasicDataAsync(_header.ClientNo, _lines, domestic: true);
+        await Packing.FillBaseIdsAsync(_lines, _header.ClientNo, domestic: true);
+        MarkClean();
+    }
+
+    private void ApplyRows(List<ZyqdCustomsAndPackingModel> rows)
+    {
+        _header = rows[0];
+        if (string.IsNullOrWhiteSpace(_header.packing_list_type))
+            _header.packing_list_type = "生产装箱单";
+        if (string.IsNullOrWhiteSpace(_header.var6))
+            _header.var6 = CustomsAndPackingService.DomesticSource;
+        _tempSeq = 0;
+        _lines = rows.Select(x => CustomsAndPackingService.ToLineDto(x, ++_tempSeq)).ToList();
+        CustomsAndPackingCalc.RecalcAllLines(_lines);
+        RefreshSummary();
+        SyncProductClientFromHeader();
+    }
+
+    private void MarkClean() => _cleanFingerprint = BuildFingerprint();
+
+    private bool HasUnsavedChanges
+        => !string.Equals(_cleanFingerprint, BuildFingerprint(), StringComparison.Ordinal);
+
+    private string BuildFingerprint()
+    {
+        CustomsAndPackingCalc.RecalcAllLines(_lines);
+        RefreshSummary();
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            H = new
+            {
+                _header.ClientNo,
+                _header.ClientName,
+                _header.PIcotract_code,
+                _header.packing_list_type,
+                _header.all_qty,
+                _header.all_box_qty,
+                _header.all_total_Net_weight,
+                _header.all_total_gross_weight,
+                _header.all_volume,
+            },
+            Lines = _lines.Select(x => new
+            {
+                x.materialNo,
+                x.materialName,
+                x.qty,
+                x.box_qty,
+                x.Packing_method,
+                x.Packing_method_unit,
+                x.Carton_Size,
+                x.Net_weight,
+                x.gross_weight,
+                x.total_Net_weight,
+                x.total_gross_weight,
+                x.volume,
+                x.SAP_order_NO,
+                x.Client_poNo,
+                x.nameplate_type,
+                x.Customer_outer_box_logo,
+                x.Box_label,
+                x.Box_label2,
+            }),
+        });
+    }
+
+    private async Task<bool> ConfirmSaveBeforeExportAsync()
+    {
+        if (_isCreate)
+        {
+            Notify.Show("请先保存再导出", Severity.Warning);
+            return false;
+        }
+
+        if (!HasUnsavedChanges)
+            return true;
+
+        var (cont, saveFirst) = await UnsavedExportGuard.AskAsync(DialogService, exportFromDatabase: true);
+        if (!cont)
+            return false;
+        if (saveFirst)
+            return await SaveCoreAsync(showSuccess: true);
+        return true;
+    }
+
+    private void SyncProductClientFromHeader()
+    {
+        var no = CotractPiTypes.NormalizeClientNo(_header.ClientNo);
+        if (no.Length > 0)
+            _productClientNo = no;
+    }
+
+    private Task OnHeaderClientKey(KeyboardEventArgs e)
+        => e.Key is "Enter" or "NumpadEnter" ? OnHeaderClientBlurAsync() : Task.CompletedTask;
+
+    private async Task OnHeaderClientBlurAsync()
+    {
+        var no = CotractPiTypes.NormalizeClientNo(_header.ClientNo);
+        _header.ClientNo = no;
+        if (no.Length == 0) return;
+
+        if (string.IsNullOrWhiteSpace(_productClientNo))
+            _productClientNo = no;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_header.ClientName))
+            {
+                var bill = await Crm.GetBillToAsync(no);
+                if (bill is not null)
+                    _header.ClientName = bill.ClientName;
+            }
+        }
+        catch (Exception ex)
+        {
+            Notify.Show(ex.Message, Severity.Warning);
+        }
+
+        await LoadProductsAsync(showNotify: false);
+    }
+
+    private Task OnProductKey(KeyboardEventArgs e)
+        => e.Key is "Enter" or "NumpadEnter" ? LoadProductsAsync(showNotify: true) : Task.CompletedTask;
+
+    private async Task LoadProductsAsync(bool showNotify = true)
+    {
+        var no = CotractPiTypes.NormalizeClientNo(
+            string.IsNullOrWhiteSpace(_productClientNo) ? _header.ClientNo : _productClientNo);
+        _productClientNo = no;
+        _selectedProduct = null;
+        if (no.Length == 0)
+        {
+            _products = [];
+            if (showNotify)
+                Notify.Show("请先填写客户编号", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            // 内销口径：只取客户目的国=中国、币种=CNY/RMB 的基础数据
+            _products = await CotractBase.ListDomesticByClientNoAsync(no);
+        }
+        catch (Exception ex)
+        {
+            _products = [];
+            if (showNotify)
+                Notify.Show("查询合同基础信息失败：" + ex.Message, Severity.Warning);
+            return;
+        }
+
+        if (!showNotify) return;
+
+        if (_products.Count == 0)
+            Notify.Show($"未查到客户 {no} 的内销合同基础数据（客户目的国需为中国，币种需为 CNY/RMB）", Severity.Warning);
+        else
+            Notify.Show($"已查到客户 {no} 的内销合同基础数据，共 {_products.Count} 条", Severity.Success);
+    }
+
+    private Task<IEnumerable<ZyqdCotractBaseModel>> SearchProductsAsync(string? text, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_products.Count == 0)
+            return Task.FromResult(Enumerable.Empty<ZyqdCotractBaseModel>());
+
+        var k = (text ?? "").Trim();
+        IEnumerable<ZyqdCotractBaseModel> q = _products;
+        if (k.Length > 0)
+        {
+            q = _products.Where(p =>
+                ContainsIgnoreCase(p.materialNo, k)
+                || ContainsIgnoreCase(p.materialName, k)
+                || ContainsIgnoreCase(p.materiaCust, k)
+                || ContainsIgnoreCase(p.materialModel, k)
+                || ContainsIgnoreCase(p.Client_Model, k)
+                || ProductLabel(p).Contains(k, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return Task.FromResult(q.Take(80));
+    }
+
+    private static bool ContainsIgnoreCase(string? source, string keyword)
+        => !string.IsNullOrWhiteSpace(source)
+           && source.Contains(keyword, StringComparison.OrdinalIgnoreCase);
+
+    private static string ProductLabel(ZyqdCotractBaseModel p)
+    {
+        var no = (p.materialNo ?? "").Trim();
+        var name = (p.materialName ?? "").Trim();
+        var cust = FirstNonBlank(p.Client_Model, p.materiaCust) ?? "";
+        if (cust.Length > 0)
+            return $"{no} / {name} / {cust}";
+        return $"{no} / {name}";
+    }
+
+    private static string? FirstNonBlank(params string?[] values)
+    {
+        foreach (var v in values)
+        {
+            if (!string.IsNullOrWhiteSpace(v))
+                return v.Trim();
+        }
+        return null;
+    }
+
+    private static string? CustomerModel(CustomsAndPackingLineDto line)
+        => FirstNonBlank(line.materialModel, line.materiaCust);
+
+    private static string? NameplatePreviewUrl(CustomsAndPackingLineDto line)
+        => !LegacyFileUrl.IsBlankOrPlaceholder(line.nameplate_url) ? line.nameplate_url : line.nameplate_url2;
+
+    private static string? NameplateType(CustomsAndPackingLineDto line)
+        => !LegacyFileUrl.IsBlankOrPlaceholder(line.nameplate_url) ? line.nameplate_type : line.nameplate_type2;
+
+    private static string FormatPacking(CustomsAndPackingLineDto line)
+    {
+        var baseText = (line.Packing_method ?? "") + (line.Packing_method_unit ?? "");
+        if (string.IsNullOrWhiteSpace(line.var1) || line.var1 == "0")
+            return baseText;
+        if (Math.Abs(line.box_qty - 1) < 0.0001)
+            return baseText;
+        return baseText + "\n" + line.var1 + line.Packing_method_unit;
+    }
+
+    private async Task AddLineFromBaseAsync()
+    {
+        if (_selectedProduct is null || _selectedProduct.Id <= 0) return;
+        var row = await CotractBase.GetAsync(_selectedProduct.Id);
+        if (row is null)
+        {
+            Notify.Show("物料不存在", Severity.Warning);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_header.ClientNo))
+            _header.ClientNo = CotractPiTypes.NormalizeClientNo(row.ClientNo);
+        if (string.IsNullOrWhiteSpace(_header.ClientName))
+            _header.ClientName = row.ClientName;
+
+        var line = new CustomsAndPackingLineDto
+        {
+            TempId = ++_tempSeq,
+            BaseId = _selectedProduct.Id,
+            var7 = "原始行",
+            materialNo = row.materialNo,
+            materialName = row.materialName,
+            materialType = row.materialType,
+            materialModel = FirstNonBlank(row.materialModel, row.materiaCust, row.Client_Model),
+            materiaSpecs = row.materiaSpecs,
+            materiaPowered = row.materiaPowered,
+            materiaColor = row.materiaColor,
+            materiaCust = row.materiaCust,
+            price = row.price,
+            qty = 0,
+            currency_unit = row.currency_unit,
+            Packing_method = row.Packing_method,
+            Packing_method_unit = row.Packing_method_unit,
+            Carton_Size = row.Carton_Size,
+            Pallet_Size = row.Pallet_Size,
+            palletizing_method = row.palletizing_method,
+            palletizing_method_unit = row.palletizing_method_unit,
+            Net_weight = row.Net_weight,
+            gross_weight = row.gross_weight,
+            var4 = row.var4,
+            packing_unit = "箱",
+            sample_type = "",
+            SAP_order_NO = row.SAP_order_NO,
+            Client_poNo = row.Client_poNo,
+            PI_Material_Name = row.materialName,
+            Customer_outer_box_logo = row.Customer_outer_box_logo,
+            Tuo_Mark = row.Tuo_Mark,
+            Tuo_Mark_url = row.Tuo_Mark_url,
+            Box_label = row.Box_label,
+            Box_label_url = row.Box_label_url,
+            Box_label2 = row.Box_label2,
+            Box_label_url2 = row.Box_label_url2,
+            nameplate_url = row.nameplate_url,
+            nameplate_type = NameplateTypes.Normalize(row.nameplate_type),
+            nameplate_url2 = row.nameplate_url2,
+            nameplate_type2 = NameplateTypes.Normalize(row.nameplate_type2),
+            Customer_destination_country = "中国",
+            Domestic = true
+        };
+        CustomsAndPackingCalc.RecalcLine(line);
+        _lines.Add(line);
+        _selectedProduct = null;
+        RefreshSummary();
+    }
+
+    private void RemoveLine(CustomsAndPackingLineDto line)
+    {
+        _lines.Remove(line);
+        RefreshSummary();
+    }
+
+    private void OnLineChanged(CustomsAndPackingLineDto line, Action apply)
+    {
+        apply();
+        CustomsAndPackingCalc.RecalcLine(line);
+        RefreshSummary();
+    }
+
+    private void RefreshSummary()
+        => CustomsAndPackingCalc.ApplySummary(_header, _lines);
+
+    private void OnSelectAllChanged(bool value)
+    {
+        _selectAll = value;
+        foreach (var line in _lines)
+            line.Selected = value;
+    }
+
+    private void SyncSelectAll()
+        => _selectAll = _lines.Count > 0 && _lines.All(x => x.Selected);
+
+    private async Task SaveAsync() => await SaveCoreAsync(showSuccess: true);
+
+    private bool ValidateLines(string action)
+    {
+        if (_lines.Count == 0)
+        {
+            Notify.Show("请至少保留一行明细", Severity.Warning);
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task<bool> SaveCoreAsync(bool showSuccess)
+    {
+        if (!ValidateLines("保存"))
+            return false;
+
+        await CotractBase.ApplyPackingBasicDataAsync(_header.ClientNo, _lines, domestic: true);
+        CustomsAndPackingCalc.RecalcAllLines(_lines);
+        RefreshSummary();
+        _header.var6 = CustomsAndPackingService.DomesticSource;
+        _header.Customer_destination_country = "中国";
+        _header.currency_unit = "CNY";
+        if (string.IsNullOrWhiteSpace(_header.packing_list_type))
+            _header.packing_list_type = "生产装箱单";
+        _busy = true;
+        try
+        {
+            var auth = await Auth.GetStoredAsync();
+            var (ok, msg, guid) = await Packing.SaveAsync(_header, _lines, auth?.EmpNo, _isCreate);
+            if (!ok)
+            {
+                Notify.Show(msg ?? "保存失败", Severity.Error);
+                return false;
+            }
+            _isCreate = false;
+            if (!string.IsNullOrWhiteSpace(guid))
+            {
+                if (string.IsNullOrWhiteSpace(_header.CreatePerson))
+                    _header.CreatePerson = auth?.EmpNo;
+                _header.DocumentGuid = guid;
+                _residentGuid = guid;
+                MarkClean();
+            }
+
+            if (showSuccess)
+                Notify.Show("保存成功", Severity.Success);
+            if (!string.IsNullOrWhiteSpace(guid)
+                && !string.Equals((DocumentGuid ?? "").Trim(), guid, StringComparison.OrdinalIgnoreCase))
+                NavManager.NavigateTo($"/contract-nx-pk/{guid}", replace: true);
+            else if (!string.IsNullOrWhiteSpace(guid))
+                await LoadExistingAsync(guid);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("保存失败：" + ex.Message, Severity.Error);
+            return false;
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ExportExcelAsync(string type)
+    {
+        if (!ValidateLines("导出"))
+            return;
+        if (!await ConfirmSaveBeforeExportAsync())
+            return;
+
+        _busy = true;
+        Notify.Show("正在生成 Excel，请稍候…", Severity.Info);
+        await InvokeAsync(StateHasChanged);
+        await Task.Yield();
+        try
+        {
+            // 内销装箱单只有生产模板，忽略 type 参数按生产导出
+            var xlsx = await PackingExcel.BuildAsync(_header.DocumentGuid, type);
+            await JS.InvokeVoidAsync(
+                "downloadFileFromBase64",
+                CustomsAndPackingExcelService.DownloadExcelName(_header, _lines.Select(x => x.SAP_order_NO), type),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(xlsx));
+            Notify.Show("Excel 已导出", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("导出 Excel 失败：" + ex.Message, Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+}

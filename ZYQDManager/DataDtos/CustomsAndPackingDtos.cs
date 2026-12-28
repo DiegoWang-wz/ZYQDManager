@@ -15,6 +15,9 @@ public sealed class CustomsAndPackingQueryDto
     public string? ViewerEmpNo { get; set; }
     public string? SortLabel { get; set; }
     public bool SortDescending { get; set; } = true;
+
+    /// <summary>是否内销装箱单：true 只查内销，false 只查外销。</summary>
+    public bool Domestic { get; set; }
 }
 
 public sealed class CustomsAndPackingLineDto
@@ -86,6 +89,8 @@ public sealed class CustomsAndPackingLineDto
     public string? nameplate_url2 { get; set; }
     public string? nameplate_type2 { get; set; }
     public string? Customer_destination_country { get; set; }
+    /// <summary>内销装箱单标识：true 时来自内销合同并按内销口径取合同基础数据。</summary>
+    public bool Domestic { get; set; }
 }
 
 public static class CustomsAndPackingFilterFields
@@ -95,6 +100,19 @@ public static class CustomsAndPackingFilterFields
         ("客户编码", "客户编码"),
         ("客户名称", "客户名称"),
         ("PI合同", "PI合同"),
+        ("SAP订单号", "SAP订单号"),
+        ("创建人", "创建人"),
+        ("创建时间", "创建时间"),
+        ("修改人", "修改人"),
+        ("修改时间", "修改时间"),
+    ];
+
+    /// <summary>内销装箱单列表筛选项：PI合同改为合同编号。</summary>
+    public static readonly (string Key, string Label)[] DomesticAll =
+    [
+        ("客户编码", "客户编码"),
+        ("客户名称", "客户名称"),
+        ("合同编号", "合同编号"),
         ("SAP订单号", "SAP订单号"),
         ("创建人", "创建人"),
         ("创建时间", "创建时间"),

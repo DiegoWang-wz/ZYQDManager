@@ -70,6 +70,14 @@ public static class PortalEntries
             });
             list.Add(new PortalEntry
             {
+                Key = "contract-nx-pk",
+                Title = "内销装箱单",
+                Href = "/contract-nx-pk",
+                Icon = Icons.Material.Filled.Inventory,
+                Color = "#2e7d32"
+            });
+            list.Add(new PortalEntry
+            {
                 Key = "contract-base",
                 Title = "合同基础数据",
                 Href = "/contract-base",

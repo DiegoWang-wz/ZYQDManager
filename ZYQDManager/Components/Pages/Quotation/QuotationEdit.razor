@@ -62,7 +62,7 @@
             <MudPaper Outlined="true" Class="pa-3 mb-3">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">开票抬头</MudText>
                 <MudGrid Spacing="2">
-                    <MudItem xs="12" sm="6" md="2">
+                    <MudItem xs="12" sm="6" md="4" lg="2">
                         <MudTooltip Text="@Tip(_main.ClientCode)" Arrow="true" Disabled="@NoTip(_main.ClientCode)" RootClass="qe-tip">
                             <MudTextField @bind-Value="_main.ClientCode"
                                           Label="客户编号"
@@ -73,37 +73,37 @@
                                           OnKeyUp="OnClientKey"/>
                         </MudTooltip>
                     </MudItem>
-                    <MudItem xs="12" sm="6" md="2">
+                    <MudItem xs="12" sm="6" md="4" lg="2">
                         <MudTooltip Text="@Tip(_main.ClientName)" Arrow="true" Disabled="@NoTip(_main.ClientName)" RootClass="qe-tip">
                             <MudTextField @bind-Value="_main.ClientName" Label="客户名称" Variant="Variant.Outlined" Margin="Margin.Dense" Class="qe-field"/>
                         </MudTooltip>
                     </MudItem>
-                    <MudItem xs="12" sm="6" md="2">
+                    <MudItem xs="12" sm="6" md="4" lg="2">
                         <MudTooltip Text="@Tip(_main.Address)" Arrow="true" Disabled="@NoTip(_main.Address)" RootClass="qe-tip">
                             <MudTextField @bind-Value="_main.Address" Label="地址" Variant="Variant.Outlined" Margin="Margin.Dense" Class="qe-field"/>
                         </MudTooltip>
                     </MudItem>
-                    <MudItem xs="12" sm="6" md="2">
+                    <MudItem xs="12" sm="6" md="4" lg="2">
                         <MudTooltip Text="@Tip(_main.Tel)" Arrow="true" Disabled="@NoTip(_main.Tel)" RootClass="qe-tip">
                             <MudTextField @bind-Value="_main.Tel" Label="电话" Variant="Variant.Outlined" Margin="Margin.Dense" Class="qe-field"/>
                         </MudTooltip>
                     </MudItem>
-                    <MudItem xs="12" sm="6" md="2">
+                    <MudItem xs="12" sm="6" md="4" lg="2">
                         <MudTooltip Text="@Tip(_main.Mail)" Arrow="true" Disabled="@NoTip(_main.Mail)" RootClass="qe-tip">
                             <MudTextField @bind-Value="_main.Mail" Label="邮箱" Variant="Variant.Outlined" Margin="Margin.Dense" Class="qe-field"/>
                         </MudTooltip>
                     </MudItem>
-                    <MudItem xs="12" sm="6" md="2">
+                    <MudItem xs="12" sm="6" md="4" lg="2">
                         <MudTooltip Text="@Tip(_main.Attn)" Arrow="true" Disabled="@NoTip(_main.Attn)" RootClass="qe-tip">
                             <MudTextField @bind-Value="_main.Attn" Label="联系人" Variant="Variant.Outlined" Margin="Margin.Dense" Class="qe-field"/>
                         </MudTooltip>
                     </MudItem>
-                    <MudItem xs="12" sm="6" md="2">
+                    <MudItem xs="12" sm="6" md="4" lg="2">
                         <MudTooltip Text="@Tip(_main.Quota_No)" Arrow="true" Disabled="@NoTip(_main.Quota_No)" RootClass="qe-tip">
                             <MudTextField @bind-Value="_main.Quota_No" Label="报价单号" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" Class="qe-field"/>
                         </MudTooltip>
                     </MudItem>
-                    <MudItem xs="12" sm="6" md="2">
+                    <MudItem xs="12" sm="6" md="4" lg="2">
                         <MudDatePicker @bind-Date="QuotaDate"
                                        Label="报价日期"
                                        DateFormat="yyyy-MM-dd"

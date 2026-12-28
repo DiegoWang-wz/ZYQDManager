@@ -176,7 +176,10 @@ public class CotractBaseService
         string? PackingMethodUnit,
         string? CartonSize,
         double NetWeight,
-        double GrossWeight);
+        double GrossWeight,
+        string? PalletSize,
+        string? PalletizingMethod,
+        string? PalletizingMethodUnit);
 
     private static string PackingBasicDataKey(string? clientNo, string? materialNo)
     {
@@ -186,7 +189,7 @@ public class CotractBaseService
     }
 
     private async Task<Dictionary<string, PackingBasicData>> LoadPackingBasicDataAsync(
-        IEnumerable<string?> clientNos, IEnumerable<string?> materialNos, CancellationToken ct)
+        IEnumerable<string?> clientNos, IEnumerable<string?> materialNos, CancellationToken ct, bool domestic)
     {
         var clients = clientNos
             .Select(CotractPiTypes.NormalizeClientNo)
@@ -227,9 +230,13 @@ public class CotractBaseService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var rows = await Alive(_db.CotractBases.AsNoTracking())
+        var queried = Alive(_db.CotractBases.AsNoTracking())
             .Where(x => x.ClientNo != null && x.materialNo != null
-                        && allClientNos.Contains(x.ClientNo) && mats.Contains(x.materialNo))
+                        && allClientNos.Contains(x.ClientNo) && mats.Contains(x.materialNo));
+        // 内外销隔离：内销只认同“客户目的国=中国 且 币种=CNY/RMB”的基础数据；外销只认其余。
+        queried = domestic ? ApplyDomesticBaseScope(queried) : ApplyExternalBaseScope(queried);
+
+        var rows = await queried
             .Select(x => new
             {
                 x.Id,
@@ -258,7 +265,10 @@ public class CotractBaseService
                 x.Packing_method_unit,
                 x.Carton_Size,
                 x.Net_weight,
-                x.gross_weight
+                x.gross_weight,
+                x.Pallet_Size,
+                x.palletizing_method,
+                x.palletizing_method_unit
             })
             .ToListAsync(ct);
 
@@ -294,7 +304,10 @@ public class CotractBaseService
                 r.Packing_method_unit,
                 r.Carton_Size,
                 r.Net_weight,
-                r.gross_weight);
+                r.gross_weight,
+                r.Pallet_Size,
+                r.palletizing_method,
+                r.palletizing_method_unit);
         }
 
         // 最终 map：用原始传入的 clientNo 作为 key
@@ -330,33 +343,34 @@ public class CotractBaseService
     /// 合同基础查不到对应行时保留装箱明细原值，避免老数据丢图。
     /// </summary>
     public async Task ApplyPackingBasicDataAsync(
-        string? clientNo, IList<CustomsAndPackingLineDto> lines, CancellationToken ct = default)
+        string? clientNo, IList<CustomsAndPackingLineDto> lines,
+        CancellationToken ct = default, bool domestic = false)
     {
         if (lines.Count == 0) return;
         var map = await LoadPackingBasicDataAsync(
-            lines.Select(_ => clientNo), lines.Select(x => x.materialNo), ct);
+            lines.Select(_ => clientNo), lines.Select(x => x.materialNo), ct, domestic);
         foreach (var line in lines)
         {
             if (map.TryGetValue(PackingBasicDataKey(clientNo, line.materialNo), out var data))
-                ApplyBasicData(line, data);
+                ApplyBasicData(line, data, domestic);
         }
     }
 
     /// <summary>导出前用同一批只读字段刷新数据库里的装箱明细。</summary>
     public async Task ApplyPackingBasicDataAsync(
-        IList<ZyqdCustomsAndPackingModel> rows, CancellationToken ct = default)
+        IList<ZyqdCustomsAndPackingModel> rows, CancellationToken ct = default, bool domestic = false)
     {
         if (rows.Count == 0) return;
         var map = await LoadPackingBasicDataAsync(
-            rows.Select(x => x.ClientNo), rows.Select(x => x.materialNo), ct);
+            rows.Select(x => x.ClientNo), rows.Select(x => x.materialNo), ct, domestic);
         foreach (var row in rows)
         {
             if (map.TryGetValue(PackingBasicDataKey(row.ClientNo, row.materialNo), out var data))
-                ApplyBasicData(row, data);
+                ApplyBasicData(row, data, domestic);
         }
     }
 
-    private static void ApplyBasicData(CustomsAndPackingLineDto line, PackingBasicData data)
+    private static void ApplyBasicData(CustomsAndPackingLineDto line, PackingBasicData data, bool domestic)
     {
         line.BaseId = data.Id;
         line.materialName = data.MaterialName;
@@ -384,9 +398,16 @@ public class CotractBaseService
         line.Carton_Size = data.CartonSize;
         line.Net_weight = data.NetWeight;
         line.gross_weight = data.GrossWeight;
+        // 内销没有手工打托入口，打托方式/托盘尺寸从内销基础数据带出；外销保留用户手填值不覆盖
+        if (domestic)
+        {
+            line.Pallet_Size = data.PalletSize;
+            line.palletizing_method = data.PalletizingMethod;
+            line.palletizing_method_unit = data.PalletizingMethodUnit;
+        }
     }
 
-    private static void ApplyBasicData(ZyqdCustomsAndPackingModel row, PackingBasicData data)
+    private static void ApplyBasicData(ZyqdCustomsAndPackingModel row, PackingBasicData data, bool domestic)
     {
         row.materialName = data.MaterialName;
         row.materialType = data.MaterialType;
@@ -411,6 +432,13 @@ public class CotractBaseService
         row.Carton_Size = data.CartonSize;
         row.Net_weight = data.NetWeight;
         row.gross_weight = data.GrossWeight;
+        // 内销没有手工打托入口，打托方式/托盘尺寸从内销基础数据带出；外销保留用户手填值不覆盖
+        if (domestic)
+        {
+            row.Pallet_Size = data.PalletSize;
+            row.palletizing_method = data.PalletizingMethod;
+            row.palletizing_method_unit = data.PalletizingMethodUnit;
+        }
     }
 
     /// <summary>按客户编号 + 物料号，仅同步铭牌图片和类型（兼容旧调用）。</summary>
@@ -419,7 +447,7 @@ public class CotractBaseService
     {
         if (lines.Count == 0) return;
         var map = await LoadPackingBasicDataAsync(
-            lines.Select(_ => clientNo), lines.Select(x => x.materialNo), ct);
+            lines.Select(_ => clientNo), lines.Select(x => x.materialNo), ct, domestic: false);
         foreach (var line in lines)
         {
             if (!map.TryGetValue(PackingBasicDataKey(clientNo, line.materialNo), out var data)) continue;
@@ -433,7 +461,10 @@ public class CotractBaseService
     public async Task<List<ZyqdCotractBaseModel>> ListByClientNoAsync(string? clientNo, CancellationToken ct = default)
         => await ListByClientNoCoreAsync(clientNo, onlyCnyRmb: false, ct);
 
-    /// <summary>内销合同专用：合同基础数据只取币种为 CNY / RMB 的物料。</summary>
+    /// <summary>
+    /// 内销专用：合同基础数据只取内销口径的物料——客户目的国为中国，且币种为 CNY / RMB。
+    /// 与外销（客户PI）按币种区分内外销的口径互补。
+    /// </summary>
     public async Task<List<ZyqdCotractBaseModel>> ListDomesticByClientNoAsync(string? clientNo, CancellationToken ct = default)
         => await ListByClientNoCoreAsync(clientNo, onlyCnyRmb: true, ct);
 
@@ -451,11 +482,9 @@ public class CotractBaseService
                         || (x.materiaCust != null && x.materiaCust != ""));
 
         if (onlyCnyRmb)
-        {
-            query = query.Where(x => x.currency_unit != null
-                && (x.currency_unit.Trim().ToUpper() == "CNY"
-                    || x.currency_unit.Trim().ToUpper() == "RMB"));
-        }
+            query = ApplyDomesticBaseScope(query);
+        else
+            query = ApplyExternalBaseScope(query);
 
         return await query
             .OrderBy(x => x.materialNo)
@@ -1818,6 +1847,22 @@ public class CotractBaseService
 
     private static IQueryable<ZyqdCotractBaseModel> Alive(IQueryable<ZyqdCotractBaseModel> q)
         => q.Where(x => x.deleteSigh == null || x.deleteSigh != "X");
+
+    /// <summary>内销口径的基础数据：客户目的国为中国，且币种为 CNY / RMB。</summary>
+    public static IQueryable<ZyqdCotractBaseModel> ApplyDomesticBaseScope(IQueryable<ZyqdCotractBaseModel> q)
+        => q.Where(x => x.Customer_destination_country != null
+                        && x.Customer_destination_country.Trim() == "中国"
+                        && x.currency_unit != null
+                        && (x.currency_unit.Trim().ToUpper() == "CNY"
+                            || x.currency_unit.Trim().ToUpper() == "RMB"));
+
+    /// <summary>外销口径的基础数据：内销口径之外的其余数据（目的国非中国，或币种非 CNY/RMB）。</summary>
+    public static IQueryable<ZyqdCotractBaseModel> ApplyExternalBaseScope(IQueryable<ZyqdCotractBaseModel> q)
+        => q.Where(x => x.Customer_destination_country == null
+                        || x.Customer_destination_country.Trim() != "中国"
+                        || x.currency_unit == null
+                        || (x.currency_unit.Trim().ToUpper() != "CNY"
+                            && x.currency_unit.Trim().ToUpper() != "RMB"));
 
     private static IQueryable<ZyqdCotractBaseModel> ApplyScope(IQueryable<ZyqdCotractBaseModel> q, CotractBaseQueryDto query)
     {

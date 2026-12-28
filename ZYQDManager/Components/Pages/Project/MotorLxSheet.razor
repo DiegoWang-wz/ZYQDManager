@@ -345,6 +345,8 @@
                                        @onchange='e => _m.InputPower = Toggle(_m.InputPower, v, e.Value is true)'/>@v.Label
                             </label>
                         }
+                        <input class="msheet-input msheet-boxed" style="max-width:140px" placeholder="其它"
+                               @bind="_m.InputPowerOther" @bind:event="oninput"/>
                     </div>
                 </td>
             </tr>
@@ -1274,7 +1276,7 @@
         ("智能模块", m => !string.IsNullOrWhiteSpace(m.SmartModule) || !string.IsNullOrWhiteSpace(m.SmartModuleOther)),
         ("IP等级", m => !string.IsNullOrWhiteSpace(m.IpLevel) || !string.IsNullOrWhiteSpace(m.IpLevelOther)),
         ("快充", m => !string.IsNullOrWhiteSpace(m.FastCharge)),
-        ("输入电源", m => !string.IsNullOrWhiteSpace(m.InputPower)),
+        ("输入电源", m => !string.IsNullOrWhiteSpace(m.InputPower) || !string.IsNullOrWhiteSpace(m.InputPowerOther)),
         ("外管颜色", m => !string.IsNullOrWhiteSpace(m.OuterTubeColor)),
         ("电线长度", m => !string.IsNullOrWhiteSpace(m.CordLength)),
         ("持续运行时间", m => !string.IsNullOrWhiteSpace(m.MaxRunningTime))

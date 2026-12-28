@@ -69,7 +69,9 @@ public static class CustomsAndPackingCalc
             mergeMember ? null : line.var2,
             line.Carton_Size,
             line.emit,
-            NeedsSharedPalletSlot(line)));
+            NeedsSharedPalletSlot(line),
+            line.Domestic,
+            line.box_qty));
     }
 
     public static void RecalcLine(ZyqdCustomsAndPackingModel row)
@@ -184,15 +186,26 @@ public static class CustomsAndPackingCalc
         string? tailSize,
         string? cartonSize,
         string? emit,
-        bool sharedPalletSlot = false)
+        bool sharedPalletSlot = false,
+        bool domestic = false,
+        double boxQty = 0)
     {
         var hasTail = !string.IsNullOrWhiteSpace(tailSize);
+        // 内销基础数据常没有有效托盘尺寸（Pallet_Size 为 "/" 或空），此时按纸箱体积 × 箱数估算。
+        var palletKnown = TryParseSize(palletSize, out var pw, out var ph, out var pd);
+        if (domestic && !palletKnown && !hasTail && !sharedPalletSlot)
+        {
+            return boxQty > 0 && TryParseSize(cartonSize, out var dw, out var dh, out var dd)
+                ? boxQty * dw * dh * dd / 1_000_000_000d
+                : 0;
+        }
+
         if (palletQty <= 0 && !hasTail && !sharedPalletSlot)
             return 0;
 
         double volume = 0;
         var fullQty = palletQty > 0 ? palletQty : (sharedPalletSlot ? 1 : 0);
-        if (TryParseSize(palletSize, out var pw, out var ph, out var pd) && fullQty > 0)
+        if (palletKnown && fullQty > 0)
             volume += fullQty * pw * ph * pd / 1_000_000_000d;
 
         if (hasTail && TryParseSize(tailSize, out var tw, out var th, out var td))
@@ -205,10 +218,12 @@ public static class CustomsAndPackingCalc
         return volume;
     }
 
+    /// <summary>尺寸解析：兼容 * / × x - 等分隔符（内销基础数据常见「654-394-268」）。</summary>
     private static bool TryParseSize(string? size, out double a, out double b, out double c)
     {
         a = b = c = 0;
-        var parts = (size ?? "").Split('*', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var parts = (size ?? "").Split(['*', '/', '×', 'x', 'X', '-', ' '],
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 3) return false;
         return double.TryParse(parts[0], out a)
                && double.TryParse(parts[1], out b)

@@ -6,12 +6,21 @@ namespace ZYQDManager.Services;
 
 public class CustomsAndPackingService
 {
-    private readonly SqlServerDbContext _db;
+    /// <summary>内销装箱单来源标记：T_ZYQD_CustomsAndPacking_List.var6，与报关PI/直接制作等外销来源区分。</summary>
+    public const string DomesticSource = "内销合同";
 
-    public CustomsAndPackingService(SqlServerDbContext db)
+    private readonly SqlServerDbContext _db;
+    private readonly CotractBaseService _base;
+
+    public CustomsAndPackingService(SqlServerDbContext db, CotractBaseService baseService)
     {
         _db = db;
+        _base = baseService;
     }
+
+    /// <summary>是否内销装箱单。</summary>
+    public static bool IsDomestic(ZyqdCustomsAndPackingModel x)
+        => string.Equals((x.var6 ?? "").Trim(), DomesticSource, StringComparison.Ordinal);
 
     public async Task<(List<ZyqdCustomsAndPackingModel> Rows, int Total)> QueryPageAsync(
         CustomsAndPackingQueryDto query, int skip, int take, CancellationToken ct = default)
@@ -145,6 +154,26 @@ public class CustomsAndPackingService
             var6 = "直接制作",
             deleteSigh = "N",
             Shipping_heads_up = "浙江捷昌线性驱动科技股份有限公司"
+        };
+    }
+
+    /// <summary>内销装箱单：空白表头（不落库，保存时再写）。</summary>
+    public ZyqdCustomsAndPackingModel CreateBlankDomesticHeader(string? empNo)
+    {
+        empNo = (empNo ?? "").Trim();
+        var now = DateTime.Now;
+        return new ZyqdCustomsAndPackingModel
+        {
+            DocumentGuid = Guid.NewGuid().ToString("N"),
+            Person = empNo,
+            CreatePerson = empNo,
+            CreateTime = now,
+            UpdateTime = now,
+            packing_list_type = "生产装箱单",
+            var6 = DomesticSource,
+            deleteSigh = "N",
+            Customer_destination_country = "中国",
+            currency_unit = "CNY"
         };
     }
 
@@ -343,6 +372,76 @@ public class CustomsAndPackingService
         return list;
     }
 
+    /// <summary>
+    /// 从内销合同生成内销装箱单草稿（不落库，保存时再写）。
+    /// 数量、物料取自内销合同明细，包装/唛头/铭牌等按内销口径从合同基础数据带出。
+    /// </summary>
+    public async Task<List<ZyqdCustomsAndPackingModel>> LoadDraftFromDomesticContractAsync(
+        string? contractGuid, CancellationToken ct = default)
+    {
+        contractGuid = (contractGuid ?? "").Trim();
+        if (contractGuid.Length == 0)
+            return [];
+
+        var contract = await _db.DomesticContracts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.DocumentGuid == contractGuid && x.deleteSigh != "X", ct);
+        if (contract is null)
+            return [];
+
+        var items = await _db.DomesticContractItems.AsNoTracking()
+            .Where(x => x.DocumentGuid == contractGuid)
+            .OrderBy(x => x.SortOrder)
+            .ThenBy(x => x.Id)
+            .ToListAsync(ct);
+        if (items.Count == 0)
+            return [];
+
+        var packingGuid = Guid.NewGuid().ToString("N");
+        var now = DateTime.Now;
+        var list = new List<ZyqdCustomsAndPackingModel>(items.Count);
+
+        foreach (var item in items)
+        {
+            var model = new ZyqdCustomsAndPackingModel
+            {
+                DocumentGuid = packingGuid,
+                Person = contract.Person,
+                ClientNo = contract.ClientNo,
+                ClientName = contract.ClientName,
+                Customer_destination_country = "中国",
+                materialNo = item.MaterialNo,
+                materialName = item.MaterialName,
+                materialModel = item.ClientModel,
+                materiaCust = item.ClientModel,
+                materialType = item.Model,
+                materiaSpecs = item.Model,
+                UNIT = item.Unit,
+                qty = item.Qty,
+                price = item.PriceInclTax,
+                currency_unit = "CNY",
+                PIcotract_code = contract.ContractNo,
+                PI_Material_Name = item.MaterialName,
+                CreateTime = now,
+                UpdateTime = now,
+                var6 = DomesticSource,
+                var7 = "原始行",
+                packing_unit = "箱",
+                sample_type = "",
+                deleteSigh = "N"
+            };
+
+            CustomsAndPackingCalc.RecalcLine(model);
+            list.Add(model);
+        }
+
+        // 按内销口径（目的国=中国、币种 CNY/RMB）从合同基础数据带出包装与唛头信息。
+        await _base.ApplyPackingBasicDataAsync(list, ct, domestic: true);
+        foreach (var row in list)
+            CustomsAndPackingCalc.RecalcLine(row);
+        SyncHeaderTotals(list);
+        return list;
+    }
+
     public async Task<(bool Ok, string? Message, string? Guid)> SaveAsync(
         ZyqdCustomsAndPackingModel header,
         List<CustomsAndPackingLineDto> lines,
@@ -355,12 +454,16 @@ public class CustomsAndPackingService
             return (false, "无法获取当前登录工号，请重新登录后再保存", null);
         if (lines.Count == 0)
             return (false, "请至少保留一行明细", null);
-        foreach (var line in lines)
+        var domestic = string.Equals((header.var6 ?? "").Trim(), DomesticSource, StringComparison.Ordinal);
+        if (!domestic)
         {
-            if (string.IsNullOrWhiteSpace(line.SAP_order_NO))
+            foreach (var line in lines)
             {
-                var name = string.IsNullOrWhiteSpace(line.materialNo) ? "有明细行" : $"物料 {line.materialNo}";
-                return (false, $"{name} 未填 SAP订单，请补全后再保存", null);
+                if (string.IsNullOrWhiteSpace(line.SAP_order_NO))
+                {
+                    var name = string.IsNullOrWhiteSpace(line.materialNo) ? "有明细行" : $"物料 {line.materialNo}";
+                    return (false, $"{name} 未填 SAP订单，请补全后再保存", null);
+                }
             }
         }
 
@@ -560,6 +663,7 @@ public class CustomsAndPackingService
             nameplate_url = x.nameplate_url,
             nameplate_url2 = x.nameplate_url2,
             Customer_destination_country = x.Customer_destination_country,
+            Domestic = IsDomestic(x),
         };
 
     /// <summary>
@@ -569,7 +673,8 @@ public class CustomsAndPackingService
     public async Task FillBaseIdsAsync(
         IEnumerable<CustomsAndPackingLineDto> lines,
         string? clientNo,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool domestic = false)
     {
         var list = lines.ToList();
         if (list.Count == 0) return;
@@ -582,10 +687,15 @@ public class CustomsAndPackingService
             .ToList();
         if (cli.Length == 0 || materials.Count == 0) return;
 
-        var baseIds = await _db.CotractBases.AsNoTracking()
+        var baseQuery = _db.CotractBases.AsNoTracking()
             .Where(b => b.ClientNo == cli
                 && (b.deleteSigh == null || b.deleteSigh != "X")
-                && materials.Contains(b.materialNo!))
+                && materials.Contains(b.materialNo!));
+        baseQuery = domestic
+            ? CotractBaseService.ApplyDomesticBaseScope(baseQuery)
+            : CotractBaseService.ApplyExternalBaseScope(baseQuery);
+
+        var baseIds = await baseQuery
             .Select(b => new { b.materialNo, b.Id })
             .ToDictionaryAsync(
                 b => (b.materialNo ?? "").Trim(),
@@ -606,6 +716,12 @@ public class CustomsAndPackingService
         IQueryable<ZyqdCustomsAndPackingModel> q, CustomsAndPackingQueryDto query)
     {
         q = q.Where(x => x.deleteSigh != "X");
+
+        // 内外销隔离：外销列表不出现内销装箱单，内销列表只出现内销装箱单。
+        if (query.Domestic)
+            q = q.Where(x => x.var6 == DomesticSource);
+        else
+            q = q.Where(x => x.var6 == null || x.var6 != DomesticSource);
 
         if (!query.ViewAll)
         {
@@ -672,7 +788,7 @@ public class CustomsAndPackingService
         return (filterColumn ?? "").Trim() switch
         {
             "客户名称" => q.Where(x => x.ClientName != null && x.ClientName.Contains(kw)),
-            "PI合同" => q.Where(x => x.PIcotract_code != null && x.PIcotract_code.Contains(kw)),
+            "PI合同" or "合同编号" => q.Where(x => x.PIcotract_code != null && x.PIcotract_code.Contains(kw)),
             "创建人" => q.Where(x => x.CreatePerson != null && x.CreatePerson.Contains(kw)),
             "修改人" => q.Where(x => x.UpdatePerson != null && x.UpdatePerson.Contains(kw)),
             "SAP订单号" => q.Where(x =>

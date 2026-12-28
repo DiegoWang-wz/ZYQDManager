@@ -58,14 +58,18 @@ public class SirExcelService
         var ws = wb.Worksheet(1);
         FillHeader(ws, main);
 
-        if (UsesMotorTemplate(main.Report_type))
+        var motor = UsesMotorTemplate(main.Report_type);
+        if (motor)
             FillMotorDetails(ws, main, details);
         else
             FillRemoteDetails(ws, details);
 
+        FitDetailRowHeights(ws, motor);
+        ApplyPrintLayout(ws, motor);
+
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
-        return ms.ToArray();
+        return ExcelPagination.NormalizePrintTitles(ms.ToArray());
     }
 
     public static string DownloadExcelName(ZyqdSirMainModel main)
@@ -204,6 +208,154 @@ public class SirExcelService
             Set(ws, npoiRow, 14, model?.Conclusion_D);
             Set(ws, npoiRow, 15, model?.Note);
         }
+    }
+
+    private const int TableHeaderFirstRow = 44;
+    private const int TableHeaderLastRow = 46;
+    private const int CoverLastRow = 43;
+    private const int FirstDetailRow = 47;
+    private const int RemoteLastDetailRow = 71;
+    private const int LegendSpacerRow = 39;
+    private const double DetailLineHeightPt = 12.0;
+    private const double DetailBaseHeightPt = 14.5;
+    /// <summary>换行宽度安全系数：实测 LibreOffice 比按列宽字符数换算的容量略宽，乘 1.2 让估算偏保守（宁可行高一点）。</summary>
+    private const double WrapWidthFactor = 1.2;
+
+    private static void FitDetailRowHeights(IXLWorksheet ws, bool motor)
+    {
+        var lastDetailRow = motor ? ws.LastRowUsed()?.RowNumber() ?? 0 : RemoteLastDetailRow;
+        for (var r = FirstDetailRow; r <= lastDetailRow; r++)
+        {
+            var lines = 1;
+            for (var c = 1; c <= 16; c++)
+            {
+                var cell = ws.Cell(r, c);
+                if (cell.IsEmpty())
+                    continue;
+                if (cell.IsMerged())
+                {
+                    var first = cell.MergedRange().FirstCell();
+                    if (first.Address.RowNumber != cell.Address.RowNumber
+                        || first.Address.ColumnNumber != cell.Address.ColumnNumber)
+                        continue;
+                }
+                var text = cell.GetFormattedString();
+                if (string.IsNullOrWhiteSpace(text))
+                    continue;
+                var widthChars = MergedWidthChars(ws, cell);
+                lines = Math.Max(lines, CountWrappedLines(text, widthChars));
+            }
+
+            var height = lines <= 1
+                ? ExcelPagination.FallbackRowHeightPt
+                : DetailBaseHeightPt + (lines - 1) * DetailLineHeightPt;
+            ws.Row(r).Height = Math.Max(ExcelPagination.FallbackRowHeightPt, height);
+        }
+    }
+
+    private static double MergedWidthChars(IXLWorksheet ws, IXLCell cell)
+    {
+        var width = 0.0;
+        var cols = 1;
+        if (cell.IsMerged())
+        {
+            var range = cell.MergedRange();
+            cols = range.ColumnCount();
+            for (var c = range.FirstColumn().ColumnNumber(); c <= range.LastColumn().ColumnNumber(); c++)
+                width += ws.Column(c).Width;
+        }
+        else
+        {
+            width = ws.Column(cell.Address.ColumnNumber).Width;
+        }
+
+        return width + cols * ExcelPagination.ColumnWidthPaddingChars;
+    }
+
+    private static int CountWrappedLines(string text, double widthChars)
+    {
+        var capacity = Math.Max(1.0, widthChars) * WrapWidthFactor;
+        var total = 0;
+        foreach (var raw in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            var w = DisplayWidth(raw);
+            total += Math.Max(1, (int)Math.Ceiling(w / capacity));
+        }
+        return Math.Max(1, total);
+    }
+
+    private static int DisplayWidth(string s)
+    {
+        var w = 0;
+        foreach (var ch in s)
+            w += IsWideChar(ch) ? 2 : 1;
+        return w;
+    }
+
+    /// <summary>
+    /// 检测报告固定版式分页：封面+图例为第 1 页（底部空白占位行压到最小让图例随封面上页），
+    /// 明细从第 47 行起按整行分页（标题行 44~46 跨页重复），大节标题（合并 A:P 的行）与下一条明细同页。
+    /// </summary>
+    private static void ApplyPrintLayout(IXLWorksheet ws, bool motor)
+    {
+        ShrinkCoverSpacer(ws);
+
+        var capacity = ExcelPagination.EstimatePageCapacity(ws, ExcelPagination.TemplatePageSafety);
+        if (capacity <= 0)
+            return;
+
+        ws.PageSetup.SetRowsToRepeatAtTop(TableHeaderFirstRow, TableHeaderLastRow);
+
+        var lastDetailRow = motor ? ws.LastRowUsed()?.RowNumber() ?? 0 : RemoteLastDetailRow;
+        if (lastDetailRow < FirstDetailRow)
+            return;
+
+        var titleHeight = ExcelPagination.MeasureRowHeights(ws, TableHeaderFirstRow, TableHeaderLastRow);
+        var coverHeight = ExcelPagination.MeasureRowHeights(ws, 1, CoverLastRow);
+        var forced = new List<int>();
+        if (coverHeight <= capacity)
+            forced.Add(CoverLastRow);
+
+        var keepWithNext = new HashSet<int>();
+        for (var r = FirstDetailRow; r < lastDetailRow; r++)
+        {
+            if (ws.Cell(r, 1).IsMerged() && ws.Cell(r, 1).MergedRange().ColumnCount() >= 16)
+                keepWithNext.Add(r);
+        }
+
+        var units = new List<ExcelPagination.PageUnit>();
+        for (var r = FirstDetailRow; r <= lastDetailRow; r++)
+        {
+            var height = ExcelPagination.MeasureRowHeights(ws, r, r);
+            var next = r < lastDetailRow && keepWithNext.Contains(r)
+                ? ExcelPagination.MeasureRowHeights(ws, r + 1, r + 1)
+                : 0;
+            units.Add(new ExcelPagination.PageUnit(r, r, height, next));
+        }
+
+        double CapacityForPage(int startRow) => startRow >= FirstDetailRow
+            ? Math.Max(0, capacity - titleHeight)
+            : capacity;
+
+        var breaks = ExcelPagination.ComputePageBreaks(
+            units, capacity, firstRow: 1, lastDetailRow, forced, CapacityForPage);
+        foreach (var breakRow in breaks)
+            ws.PageSetup.AddHorizontalPageBreak(breakRow);
+    }
+
+    /// <summary>
+    /// 模板第 39 行是封面底部的 78pt 空白占位块，占掉后图例（40~43 行）放不进第 1 页。
+    /// 仅当该行为空时压到常规行高，让封面与图例同页，明细页从重复表头开始。
+    /// </summary>
+    private static void ShrinkCoverSpacer(IXLWorksheet ws)
+    {
+        for (var c = 1; c <= 16; c++)
+        {
+            var cell = ws.Cell(LegendSpacerRow, c);
+            if (!string.IsNullOrWhiteSpace(cell.GetFormattedString()))
+                return;
+        }
+        ws.Row(LegendSpacerRow).Height = ExcelPagination.FallbackRowHeightPt;
     }
 
     private string ResolveTemplatePath(string? reportType)
