@@ -4,8 +4,11 @@
 @inject MotorLxService LxSvc
 @inject RemoteLxService RemoteLxSvc
 @inject MotorFlowService FlowSvc
+@inject RemoteFlowService RemoteFlowSvc
 @inject LastListReturnService LastListReturn
 @inject UserDirectoryService People
+@inject ProjectTodoNotifyService MailNotify
+@inject RdEngineerDirectoryService Directory
 
 <PageTitle>项目列表</PageTitle>
 
@@ -163,7 +166,7 @@
                     </MudTd>
                     <MudTd Class="mpl-pending-cell" title="@PendingTip(context)">@PendingDisplay(context)</MudTd>
                     <MudTd Class="mpl-owner-cell" title="@OwnerTip(context)">@OwnerText(context)</MudTd>
-                    <MudTd Class="mpl-createtime-cell">@DateDisplay.Format(context.CreateTime, "-")</MudTd>
+                    <MudTd Class="mpl-createtime-cell">@CreateDateText(context)</MudTd>
                     <MudTd Class="mpl-ops-cell">
                         <div class="mpl-ops-grid">
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
@@ -171,6 +174,13 @@
                                        Class="mpl-ops-btn"
                                        Disabled="_busy"
                                        OnClick="@(() => OpenDetailAsync(context))">明细</MudButton>
+                            <span title="@RemindTip(context)">
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
+                                           StartIcon="@Icons.Material.Filled.Email"
+                                           Class="mpl-ops-btn"
+                                           Disabled="_busy"
+                                           OnClick="@(() => OpenRemindDialog(context))">提醒</MudButton>
+                            </span>
                         </div>
                     </MudTd>
                 </RowTemplate>
@@ -210,6 +220,26 @@
     </div>
 }
 
+@if (_remindDialogRow is not null)
+{
+    <div class="mpl-dialog-backdrop" @onclick="CloseRemindDialog">
+        <div class="mpl-dialog" @onclick:stopPropagation="true">
+            <div class="mpl-dialog-title">发送提醒</div>
+            <div class="mpl-dialog-body">
+                <div>是否要发送提醒邮件？</div>
+                <div class="mpl-remind-target">收件人：@RemindTargetText(_remindDialogRow)</div>
+                <div class="mpl-remind-target">提醒人：@SenderText()</div>
+            </div>
+            <div class="mpl-dialog-actions mpl-dialog-actions-gap">
+                <button type="button" class="mpl-cancel-btn" @onclick="CloseRemindDialog" disabled="@_remindSending">取消</button>
+                <button type="button" class="mpl-confirm-btn" @onclick="ConfirmRemindAsync" disabled="@_remindSending">
+                    @(_remindSending ? "发送中…" : "确认发送")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
 <style>
     .mpl-dialog-backdrop {
         position: fixed; inset: 0; background: rgba(0,0,0,.45);
@@ -235,6 +265,14 @@
         background: #fff; color: #555; cursor: pointer;
     }
     .mpl-cancel-btn:hover { background: #f5f5f5; }
+    .mpl-dialog-actions-gap { gap: 10px; }
+    .mpl-confirm-btn {
+        padding: 8px 20px; border: 1px solid #1976d2; border-radius: 4px;
+        background: #1976d2; color: #fff; cursor: pointer;
+    }
+    .mpl-confirm-btn:hover { background: #1565c0; }
+    .mpl-confirm-btn:disabled, .mpl-cancel-btn:disabled { opacity: .6; cursor: not-allowed; }
+    .mpl-remind-target { margin-top: 8px; font-size: 13px; color: #1976d2; word-break: break-all; }
     .motor-project-page {
         flex: 1 1 0;
         display: flex;
@@ -429,17 +467,17 @@
 
     .motor-project-table .mud-table-cell.mpl-ops-cell {
         right: 0;
-        width: 96px;
-        min-width: 96px;
-        max-width: 96px;
+        width: 124px;
+        min-width: 124px;
+        max-width: 124px;
         padding: 4px 6px !important;
     }
 
     .motor-project-table .mud-table-cell.mpl-createtime-cell {
-        right: 96px;
-        width: 156px;
-        min-width: 156px;
-        max-width: 156px;
+        right: 124px;
+        width: 112px;
+        min-width: 112px;
+        max-width: 112px;
         padding: 6px 8px !important;
     }
 
@@ -641,6 +679,8 @@
     /// <summary>登录人工号 / 角色，用于「我的待办」判定。</summary>
     private string? _myEmpNo;
     private string? _myRole;
+    /// <summary>登录人姓名（用于提醒邮件里注明是谁发出的提醒）。</summary>
+    private string? _myName;
     /// <summary>人员管理「数据范围」里的「全部项目（项目管理）」开关。</summary>
     private bool _viewAllProjects;
     private int _todoCount;
@@ -695,6 +735,7 @@
         StepCrDone = x.StepCrDone,
         StepArchived = x.StepArchived,
         StageTime = x.StageTime,
+        NodeEnterTime = x.NodeEnterTime,
         GgDocGuid = x.GgDocGuid,
         GgStatus = x.GgStatus,
         CrDocGuid = x.CrDocGuid,
@@ -740,8 +781,12 @@
         {
             try
             {
-                var (ok, _, info, _) = await UserInfo.GetAsync(auth.EmpNo);
-                if (ok) _viewAllProjects = Auth.CanViewAllProjects(auth, info);
+                var (ok, name, info, _) = await UserInfo.GetAsync(auth.EmpNo);
+                if (ok)
+                {
+                    _viewAllProjects = Auth.CanViewAllProjects(auth, info);
+                    _myName = string.IsNullOrWhiteSpace(name) ? null : name!.Trim();
+                }
             }
             catch
             {
@@ -1189,6 +1234,184 @@
     private bool _createDialogOpen;
     private void OpenCreateDialog() => _createDialogOpen = true;
     private void CloseCreateDialog() => _createDialogOpen = false;
+
+    // ==================== 提醒邮件 ====================
+
+    /// <summary>正在确认发送提醒的行；非空时弹出确认弹层。</summary>
+    private MotorLxListDto? _remindDialogRow;
+    private bool _remindSending;
+
+    /// <summary>创建时间列只展示日期（时分秒仍存库，仅展示层截断）。</summary>
+    private static string CreateDateText(MotorLxListDto row)
+        => row.CreateTime is { } t && t != default ? t.ToString("yyyy-MM-dd") : "-";
+
+    /// <summary>当前节点有明确处理人（指定人或角色）且未归档，才允许提醒。</summary>
+    private static bool CanRemind(MotorLxListDto row)
+        => !row.StepArchived && row.Node != MotorNode.Archived
+           && (!string.IsNullOrWhiteSpace(row.PendingEmpNo) || !string.IsNullOrWhiteSpace(row.PendingRole));
+
+    private static string RemindTip(MotorLxListDto row)
+    {
+        if (row.StepArchived || row.Node == MotorNode.Archived) return "已归档，无需提醒";
+        if (string.IsNullOrWhiteSpace(row.PendingEmpNo) && string.IsNullOrWhiteSpace(row.PendingRole))
+            return "当前节点没有处理人";
+        return "向当前节点处理人发送提醒邮件";
+    }
+
+    private static string RemindTargetText(MotorLxListDto row)
+    {
+        var name = string.IsNullOrWhiteSpace(row.PendingName) ? "—" : row.PendingName!.Trim();
+        var emp = (row.PendingEmpNo ?? "").Trim();
+        if (emp.Length > 0) return $"{name}（{emp}）";
+
+        var role = (row.PendingRole ?? "").Trim();
+        return role.Length > 0 ? $"{name}（{MotorFlow.RoleName(role)}）" : name;
+    }
+
+    private void OpenRemindDialog(MotorLxListDto row)
+    {
+        if (!CanRemind(row))
+        {
+            Notify.Show(RemindTip(row), Severity.Warning);
+            return;
+        }
+        _remindDialogRow = row;
+    }
+
+    private void CloseRemindDialog()
+    {
+        if (_remindSending) return;
+        _remindDialogRow = null;
+    }
+
+    /// <summary>发出提醒的人：姓名（工号），取不到时退回工号 / 姓名 / 系统。</summary>
+    private string SenderText()
+    {
+        var name = (_myName ?? "").Trim();
+        var emp = (_myEmpNo ?? "").Trim();
+        if (name.Length > 0 && emp.Length > 0) return $"{name}（{emp}）";
+        if (name.Length > 0) return name;
+        if (emp.Length > 0) return emp;
+        return "系统";
+    }
+
+    /// <summary>停留时长文案：X 天 X 小时 X 分钟。</summary>
+    private static string StayDuration(DateTime? start)
+    {
+        if (start is null || start.Value == default) return "";
+        var span = DateTime.Now - start.Value;
+        if (span < TimeSpan.Zero) span = TimeSpan.Zero;
+        return $"{(int)span.TotalDays} 天 {span.Hours} 小时 {span.Minutes} 分钟";
+    }
+
+    /// <summary>
+    /// 当前节点的提醒收件人工号：指定人节点就是 PendingEmpNo；
+    /// 角色节点（研发经理组 / 销售经理）按部门经理组或账号中心该角色成员展开。
+    /// </summary>
+    private async Task<List<string>> ResolveRemindTargetsAsync(MotorLxListDto row, CancellationToken ct)
+    {
+        var emp = (row.PendingEmpNo ?? "").Trim();
+        if (emp.Length > 0) return [emp];
+
+        var role = (row.PendingRole ?? "").Trim();
+        if (role.Length == 0) return [];
+
+        // 研发经理节点：部门经理组转发时版本上不锁具体人，按项目工程师所属部门取经理组
+        if (AppRoleService.RoleMatches(role, MotorFlow.RoleRdManager))
+        {
+            var managers = string.Equals(RoutePrefixOf(row.ProductType), "remote", StringComparison.Ordinal)
+                ? await RemoteFlowSvc.GetDepartmentManagersAsync(row.ProjectGuid, row.VersionNo, ct)
+                : await FlowSvc.GetDepartmentManagersAsync(row.ProjectGuid, row.VersionNo, ct);
+            var teamNos = managers
+                .Select(x => (x.EmpNo ?? "").Trim())
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (teamNos.Count > 0) return teamNos;
+        }
+
+        // 角色节点兜底：取账号中心该角色全部在岗成员
+        var (ok, list, _) = await Directory.QueryByRoleAsync(role, null, ct);
+        return ok
+            ? list.Select(x => (x.EmpNo ?? "").Trim())
+                  .Where(x => x.Length > 0)
+                  .Distinct(StringComparer.OrdinalIgnoreCase)
+                  .ToList()
+            : [];
+    }
+
+    private async Task ConfirmRemindAsync()
+    {
+        var row = _remindDialogRow;
+        if (row is null || _remindSending) return;
+
+        _remindSending = true;
+        try
+        {
+            var targets = await ResolveRemindTargetsAsync(row, CancellationToken.None);
+            if (targets.Count == 0)
+            {
+                Notify.Show("当前节点没有可提醒的处理人", Severity.Warning);
+                _remindDialogRow = null;
+                return;
+            }
+
+            var start = row.NodeEnterTime ?? row.StageTime ?? row.CreateTime;
+            var stay = StayDuration(start);
+            var nodeTitle = string.IsNullOrWhiteSpace(row.NodeText) ? MotorNode.Title(row.Node) : row.NodeText!.Trim();
+            var who = string.IsNullOrWhiteSpace(row.PendingName) ? "处理人" : row.PendingName!.Trim();
+            var sender = SenderText();
+
+            var intro = stay.Length == 0
+                ? $"该项目在「{nodeTitle}」环节等待您处理，请尽快处理！（提醒人：{sender}）"
+                : $"该项目在「{nodeTitle}」环节已卡在您这里 {stay}，请尽快处理！（提醒人：{sender}）";
+
+            var (queued, missing) = await MailNotify.NotifyAsync(
+                targets,
+                $"项目待处理提醒：{ProjectTodoNotifyService.Title(row.Customer, row.MotorModelSpec)}",
+                intro,
+                [
+                    ("客户", row.Customer),
+                    ("客户产品编号", row.CustomerPartCode),
+                    ("产品型号", row.MotorModelSpec),
+                    ("品名", row.Description),
+                    ("项目编号", row.ProjectNo),
+                    ("版本", row.VersionNo),
+                    ("当前节点", nodeTitle),
+                    ("当前处理人", who),
+                    ("进入节点时间", start?.ToString("yyyy-MM-dd HH:mm")),
+                    ("已停留", stay),
+                    ("提醒人", sender),
+                    ("提醒时间", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))
+                ],
+                EditHref(row));
+
+            if (queued > 0)
+            {
+                Notify.Show(missing.Count > 0
+                    ? $"已由 {sender} 向 {queued} 位处理人发送提醒邮件；以下人员未维护邮箱已跳过：{string.Join("、", missing)}"
+                    : $"已由 {sender} 向 {queued} 位处理人发送提醒邮件", Severity.Success);
+            }
+            else if (missing.Count > 0)
+            {
+                Notify.Show($"未发送：以下处理人未维护邮箱：{string.Join("、", missing)}", Severity.Warning);
+            }
+            else
+            {
+                Notify.Show("没有可用的收件邮箱，未发送提醒邮件", Severity.Warning);
+            }
+
+            _remindDialogRow = null;
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("发送提醒失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _remindSending = false;
+        }
+    }
 
     private async Task PickCreateType(string code)
     {

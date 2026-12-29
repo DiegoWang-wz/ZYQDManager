@@ -484,6 +484,43 @@ public sealed class CrmClientDto
     }
 }
 
+/// <summary>
+/// CRM 客户资料整合结果：一次查询返回付款方、送达地址、折扣乘数和付款类型。
+/// 对应 CrmCustomerService.GetCustomerProfileAsync，原有三个独立方法保持不变。
+/// </summary>
+public sealed class CrmCustomerProfileDto
+{
+    /// <summary>付款方（售达方）资料；CRM 无此客户时为 null。</summary>
+    public CrmClientDto? BillTo { get; set; }
+
+    /// <summary>收货地址（送达方）列表，可能为空。</summary>
+    public List<CrmClientDto> ShipTo { get; set; } = [];
+
+    /// <summary>CRM 价格组原值（2001 工厂），用于排查折扣；无则 null。</summary>
+    public string? PriceGroup { get; set; }
+
+    /// <summary>价格组映射后的折扣乘数，查不到按 1（不打折）。</summary>
+    public double Percent { get; set; } = 1;
+
+    /// <summary>付款类型：new_ord_payment.new_code（如「见提单前14天，见提单后45天」）。</summary>
+    public string? PaymentType { get; set; }
+
+    /// <summary>付款类型代码：new_ord_payment.new_name（如 Z145 / D000）。</summary>
+    public string? PaymentTypeCode { get; set; }
+
+    /// <summary>new_ord_payment.new_code 原值（与 PaymentType 相同，字段名直译便于对接）。</summary>
+    public string? NewCode { get; set; }
+
+    /// <summary>new_ord_payment.new_name 原值（与 PaymentTypeCode 相同）。</summary>
+    public string? NewName { get; set; }
+
+    /// <summary>客户组织行上的付款条件名称 new_paymentconditionidName（如 Z145）。</summary>
+    public string? PaymentConditionName { get; set; }
+
+    /// <summary>取到付款条件所属的 deliveryfactory（优先 2001，否则取最近修改的一条）。</summary>
+    public int? PaymentDeliveryFactory { get; set; }
+}
+
 public sealed class CotractPiLineDto
 {
     public string Uid { get; set; } = Guid.NewGuid().ToString("N");

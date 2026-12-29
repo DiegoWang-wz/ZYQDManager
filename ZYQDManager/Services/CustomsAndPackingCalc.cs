@@ -26,11 +26,13 @@ public static class CustomsAndPackingCalc
 
     /// <summary>
     /// 按数量/打包/打托/尺寸重算箱数、尾箱、整托、不足托、托重、净毛重合计、体积。
+    /// 内销不涉及托盘：不计算整托/不足托/托重，毛重只算货物本身，体积按纸箱体积 × 箱数。
     /// </summary>
     public static void RecalcLine(CustomsAndPackingLineDto line)
     {
         var qty = line.qty;
         var packing = ParsePositive(line.Packing_method, 1);
+        var domestic = line.Domestic;
         var palletizing = ParsePositive(line.palletizing_method, 1);
         var hasTailPallet = !string.IsNullOrWhiteSpace(line.var2);
         var mergeMember = IsMergeMember(line.var8);
@@ -43,25 +45,37 @@ public static class CustomsAndPackingCalc
             line.total_Net_weight = Round2(qty / packing * line.Net_weight);
         }
 
-        if (palletizing > 0)
+        if (domestic)
         {
-            line.Pallet_qty = Math.Floor(line.box_qty / palletizing);
-            var remBox = line.box_qty % palletizing;
-            line.var3 = remBox > 0 ? FormatNum(remBox) : "0";
+            line.Pallet_qty = 0;
+            line.var3 = "0";
+            line.Pallet_weight = 0;
+            line.Pallet_Size = null;
+            line.palletizing_method = null;
+            line.palletizing_method_unit = null;
         }
+        else
+        {
+            if (palletizing > 0)
+            {
+                line.Pallet_qty = Math.Floor(line.box_qty / palletizing);
+                var remBox = line.box_qty % palletizing;
+                line.var3 = remBox > 0 ? FormatNum(remBox) : "0";
+            }
 
-        var palletWeight = line.Pallet_qty * KgPerPallet;
-        if (!mergeMember)
-        {
-            if (hasTailPallet)
-                palletWeight += KgPerPallet;
-            else if (NeedsSharedPalletSlot(line))
-                palletWeight += KgPerPallet;
+            var palletWeight = line.Pallet_qty * KgPerPallet;
+            if (!mergeMember)
+            {
+                if (hasTailPallet)
+                    palletWeight += KgPerPallet;
+                else if (NeedsSharedPalletSlot(line))
+                    palletWeight += KgPerPallet;
+            }
+            line.Pallet_weight = palletWeight;
         }
-        line.Pallet_weight = palletWeight;
 
         if (packing > 0)
-            line.total_gross_weight = Round2(qty / packing * line.gross_weight + palletWeight);
+            line.total_gross_weight = Round2(qty / packing * line.gross_weight + line.Pallet_weight);
 
         line.volume = RoundCeil2(CalcVolume(
             line.Pallet_qty,
@@ -153,6 +167,7 @@ public static class CustomsAndPackingCalc
             nameplate_url2 = src.nameplate_url2,
             nameplate_type2 = src.nameplate_type2,
             Customer_destination_country = src.Customer_destination_country,
+            Domestic = src.Domestic,
         };
         RecalcLine(clone);
         return clone;
@@ -160,6 +175,8 @@ public static class CustomsAndPackingCalc
 
     public static double DisplayPalletQty(CustomsAndPackingLineDto line)
     {
+        if (line.Domestic)
+            return 0;
         if (IsMergeMember(line.var8))
             return 0;
         var n = line.Pallet_qty + (string.IsNullOrWhiteSpace(line.var2) ? 0 : 1);
@@ -190,15 +207,16 @@ public static class CustomsAndPackingCalc
         bool domestic = false,
         double boxQty = 0)
     {
-        var hasTail = !string.IsNullOrWhiteSpace(tailSize);
-        // 内销基础数据常没有有效托盘尺寸（Pallet_Size 为 "/" 或空），此时按纸箱体积 × 箱数估算。
-        var palletKnown = TryParseSize(palletSize, out var pw, out var ph, out var pd);
-        if (domestic && !palletKnown && !hasTail && !sharedPalletSlot)
+        // 内销不涉及托盘：体积一律按纸箱体积 × 箱数。
+        if (domestic)
         {
             return boxQty > 0 && TryParseSize(cartonSize, out var dw, out var dh, out var dd)
                 ? boxQty * dw * dh * dd / 1_000_000_000d
                 : 0;
         }
+
+        var hasTail = !string.IsNullOrWhiteSpace(tailSize);
+        var palletKnown = TryParseSize(palletSize, out var pw, out var ph, out var pd);
 
         if (palletQty <= 0 && !hasTail && !sharedPalletSlot)
             return 0;

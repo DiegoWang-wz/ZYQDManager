@@ -603,7 +603,8 @@ public class RemoteLxService
                 x.PendingEmpNo,
                 x.PendingRole,
                 x.ManagerEmpNo,
-                x.FinalEmpNo
+                x.FinalEmpNo,
+                x.NodeEnterTime
             })
             .ToListAsync(ct);
 
@@ -620,14 +621,15 @@ public class RemoteLxService
             .ToDictionary(g => g.Key, g => g.First());
 
         // 每个版本最后一条流程记录的状态：用来判断这一版是不是刚被退回。
+        // 时间一并带出，版本表 NodeEnterTime 为空的老数据拿它兜底停留起点。
         var lastLogRows = await _db.ProjectFlowLogs.AsNoTracking()
             .Where(x => guids.Contains(x.ProjectGuid))
-            .Select(x => new { x.ProjectGuid, x.VersionNo, x.Seq, x.State })
+            .Select(x => new { x.ProjectGuid, x.VersionNo, x.Seq, x.State, x.ActionTime, x.CreateTime })
             .ToListAsync(ct);
 
         var lastLogMap = lastLogRows
             .GroupBy(x => VerKey(x.ProjectGuid, x.VersionNo))
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Seq).First().State);
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Seq).First());
 
         // 审批节点的显示名（研发经理 / 终审人）也从员工表取
         var approverKeys = verRows
@@ -685,6 +687,15 @@ public class RemoteLxService
 
             row.StageTime = cr?.UpdateTime ?? gg?.UpdateTime ?? row.UpdateTime;
 
+            // 进入当前节点的时间：版本表优先；老数据依次用最后一条流程记录时间、阶段时间、创建时间兜底
+            var lastLog = lastLogMap.TryGetValue(key, out var log) ? log : null;
+            var logTime = lastLog is null ? (DateTime?)null : (lastLog.ActionTime == default ? lastLog.CreateTime : lastLog.ActionTime);
+            row.NodeEnterTime = ver?.NodeEnterTime
+                                ?? (logTime is { } lt && lt != default ? lt : (DateTime?)null)
+                                ?? row.StageTime
+                                ?? row.UpdateTime
+                                ?? row.CreateTime;
+
             // 版本表还没回填待办人时（老数据），按节点规则从项目表临时推一个
             var pendingEmpNo = ver?.PendingEmpNo;
             var pendingRole = ver?.PendingRole;
@@ -708,8 +719,8 @@ public class RemoteLxService
             row.IsMyTodo = RemoteNode.IsMine(node, pendingEmpNo, pendingRole, myEmpNo, myRole);
 
             // 这一版最后一步是「退回」：当前处理人标成「被退回，重新编写中」
-            row.Rejected = lastLogMap.TryGetValue(key, out var lastState)
-                           && string.Equals(lastState, RemoteFlow.LogReject, StringComparison.Ordinal);
+            row.Rejected = lastLog is not null
+                           && string.Equals(lastLog.State, RemoteFlow.LogReject, StringComparison.Ordinal);
         }
     }
 

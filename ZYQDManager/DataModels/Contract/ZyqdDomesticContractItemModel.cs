@@ -28,7 +28,7 @@ public class ZyqdDomesticContractItemModel
     /// <summary>客户型号，选中物料后自动带出。</summary>
     public string? ClientModel { get; set; }
 
-    /// <summary>型号，选中物料后自动带出。</summary>
+    /// <summary>型号，选中物料后取基础合同数据的物料 specs（materiaSpecs）带出。</summary>
     public string? Model { get; set; }
 
     /// <summary>单位（做选项）。</summary>

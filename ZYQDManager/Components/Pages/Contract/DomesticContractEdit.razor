@@ -7,7 +7,6 @@
 @inject LibreOfficePdfService LibreOffice
 @inject CrmCustomerService Crm
 @inject CotractBaseService CotractBase
-@inject ClientPaymentService ClientPay
 
 <PageTitle>@Title</PageTitle>
 
@@ -235,20 +234,22 @@
             <tr class="dnx-terms">
                 <td class="dnx-term-no">四．</td>
                 <td colspan="12" class="dnx-term-body">
-                    供货期：<input class="dnx-cell dnx-edit dnx-term-input" placeholder="签订合同起45天内完成生产。"
+                    <div class="dnx-term-row">
+                        <span class="dnx-term-label">供货期：</span>
+                        <input class="dnx-cell dnx-edit dnx-term-input" placeholder="签订合同起45天内完成生产。"
                                value="@_header.DeliveryTerm" @oninput="OnDeliveryTermInput"/>
+                    </div>
                 </td>
             </tr>
             <tr class="dnx-terms">
                 <td class="dnx-term-no" rowspan="2">五．</td>
                 <td colspan="12" class="dnx-term-body">
-                    付款条件：<select class="dnx-cell dnx-edit dnx-term-select" value="@_header.PaymentTerm" @onchange="OnPaymentTermNative">
-                        <option value="">请选择付款条件</option>
-                        @foreach (var t in PaymentTermOptions(_header.PaymentTerm))
-                        {
-                            <option value="@t">@t</option>
-                        }
-                    </select>
+                    <div class="dnx-term-row">
+                        <span class="dnx-term-label">付款条件：</span>
+                        <input class="dnx-cell dnx-term-select" readonly="readonly"
+                               value="@_header.PaymentTerm"
+                               placeholder="填写需方客户编号后由 CRM 自动带出"/>
+                    </div>
                 </td>
             </tr>
             <tr class="dnx-terms">
@@ -536,14 +537,43 @@
         text-align: left;
         padding: 3px 6px !important;
     }
+    /* 供货期与付款条件：标签占自身宽度，输入框撑满剩余容器宽度 */
+    .dnx-term-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .dnx-term-label {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
     .dnx-cell.dnx-edit.dnx-term-input,
-    .dnx-cell.dnx-edit.dnx-term-select {
+    .dnx-cell.dnx-term-select {
         display: inline-block;
+        flex: 1 1 auto;
         width: auto;
-        min-width: 180px;
-        max-width: calc(100% - 8px);
+        min-width: 0;
+        max-width: none;
         vertical-align: middle;
-        margin: 2px 2px;
+        margin: 2px 0;
+    }
+    /* 付款条件框：只读文本框，由 CRM new_code 带出（始终置灰，无下拉箭头） */
+    .dnx-cell.dnx-term-select {
+        border: 1px solid #dcdfe6 !important;
+        background: #f0f2f5;
+        border-radius: 2px;
+        height: 26px;
+        min-height: 26px;
+        font-weight: 600;
+        color: #606266;
+        cursor: not-allowed;
+        opacity: 1;
+        padding-right: 4px;
+    }
+    .dnx-cell.dnx-term-select::placeholder { color: #a8abb2; font-weight: 400; }
+    .dnx-cell.dnx-term-select:focus {
+        border-color: #dcdfe6 !important;
+        background: #f0f2f5;
     }
 
     .dnx-row-del {
@@ -592,6 +622,14 @@
         padding-right: 18px;
         height: 26px;
     }
+    /* 通用禁用态：输入框置灰不可改 */
+    .dnx-cell:disabled,
+    .dnx-cell.dnx-edit:disabled {
+        background: #f0f2f5;
+        color: #909399;
+        cursor: not-allowed;
+        opacity: 1;
+    }
 
     .dnx-col-idx { width: 44px; }
     .dnx-col-name { width: 150px; }
@@ -635,7 +673,8 @@
     private static ZyqdDomesticContractModel NewHeader() => new()
     {
         PerformancePlace = DomesticContractOptions.PerformancePlace,
-        PaymentTerm = DomesticContractOptions.DefaultPaymentTerm,
+        // 付款条件不再给预设默认值，只能由 CRM new_ord_payment.new_code 自动带出
+        PaymentTerm = "",
         DeliveryTerm = DomesticContractOptions.DeliveryTerm,
         SignDate = CotractPiTypes.FormatDate(DateTime.Today),
         Status = "草稿"
@@ -679,6 +718,20 @@
         if (string.IsNullOrWhiteSpace(_header.SignDate))
             _header.SignDate = CotractPiTypes.FormatDate(DateTime.Today);
         DomesticContractCalc.ApplyAll(_header, _lines);
+        // 付款条件只由 CRM new_ord_payment.new_code 带出（框始终置灰）；CRM 不可达时保留合同原值。
+        if (_clientNo.Length > 0)
+        {
+            try
+            {
+                var profile = await Crm.GetCustomerProfileAsync(_clientNo);
+                if (!string.IsNullOrWhiteSpace(profile.NewCode))
+                    _header.PaymentTerm = profile.NewCode.Trim();
+            }
+            catch
+            {
+                // CRM 不可达时不阻断打开合同
+            }
+        }
         await LoadProductsAsync(notify: false);
     }
 
@@ -754,16 +807,17 @@
                 return;
             }
 
-            CrmClientDto? data = null;
+            CrmCustomerProfileDto? profile = null;
             try
             {
-                data = await Crm.GetBillToAsync(_clientNo);
+                profile = await Crm.GetCustomerProfileAsync(_clientNo);
             }
             catch (Exception ex)
             {
                 Notify.Show(ex.Message, Severity.Error);
             }
 
+            var data = profile?.BillTo;
             if (data is null || string.IsNullOrWhiteSpace(data.ClientName))
             {
                 Notify.Show($"未获取到客户 {_clientNo} 的 CRM 资料", Severity.Warning);
@@ -778,7 +832,8 @@
                 Notify.Show($"已带出需方 {data.ClientName}", Severity.Success);
             }
 
-            await ApplyClientPaymentAsync(notify: true);
+            // 付款条件：CRM new_ord_payment.new_code，自动带出后锁定不可手改
+            ApplyCrmPaymentTerm(profile?.NewCode);
             await EnsureContractNoAsync(data);
             await LoadProductsAsync(notify: true);
         }
@@ -788,37 +843,16 @@
         }
     }
 
-    /// <summary>按客户编号从「客户付款方式」带出付款条件（BalancePayType.Description）。</summary>
-    private async Task ApplyClientPaymentAsync(bool notify = true)
+    /// <summary>
+    /// 付款条件：只由 CRM new_ord_payment.new_code 自动带出（框始终置灰不可手改）。
+    /// 取不到时清空，等待客户编号重新带出；不再保留预设值。
+    /// </summary>
+    private void ApplyCrmPaymentTerm(string? newCode)
     {
-        if (_clientNo.Length == 0) return;
-        try
-        {
-            var row = await ClientPay.GetActiveByClientNoAsync(_clientNo);
-            if (row is null)
-            {
-                if (notify)
-                    Notify.Show("该客户尚未维护付款方式，请先到「客户付款方式」维护", Severity.Warning);
-                return;
-            }
-
-            var desc = (row.BalancePayType?.Description ?? "").Trim();
-            if (desc.Length == 0)
-            {
-                if (notify)
-                    Notify.Show("该客户的付款方式描述为空，请先到「客户付款方式」维护", Severity.Warning);
-                return;
-            }
-
-            _header.PaymentTerm = desc;
-            if (notify)
-                Notify.Show("已带出付款条件", Severity.Success);
-        }
-        catch (Exception ex)
-        {
-            if (notify)
-                Notify.Show("加载客户付款方式失败：" + ex.Message, Severity.Warning);
-        }
+        var code = (newCode ?? "").Trim();
+        _header.PaymentTerm = code;
+        if (code.Length > 0)
+            Notify.Show($"已带出付款条件：{code}", Severity.Success);
     }
 
     /// <summary>新建且编号为空（或还是上次自动生成的）时，按模板规则生成：JC-ZYyyyyMMdd-客户简称。</summary>
@@ -903,7 +937,8 @@
             MaterialName = row.materialName,
             // 客户型号优先取基础数据的 Client_Model，老数据没有时退回 materiaCust
             ClientModel = string.IsNullOrWhiteSpace(row.Client_Model) ? row.materiaCust : row.Client_Model,
-            Model = row.materialModel,
+            // 型号取基础合同数据里的物料 specs
+            Model = row.materiaSpecs,
             Unit = string.IsNullOrWhiteSpace(row.Quantity_unit) ? row.UNIT : row.Quantity_unit,
             Qty = 0,
             PriceInclTax = row.price,
@@ -977,15 +1012,6 @@
         return set;
     }
 
-    private static IEnumerable<string> PaymentTermOptions(string? current)
-    {
-        var set = new List<string>(DomesticContractOptions.PaymentTerms);
-        var cur = (current ?? "").Trim();
-        if (cur.Length > 0 && !set.Contains(cur))
-            set.Insert(0, cur);
-        return set;
-    }
-
     /// <summary>税率下拉：值用 "0.13" 这样的文本，老数据里有列表外的税率时临时放进第一项。</summary>
     private static IEnumerable<(string Value, string Label)> TaxRateOptions(double current)
     {
@@ -998,11 +1024,6 @@
             set.Insert(0, (text, $"{current * 100:0.##}%"));
 
         return set;
-    }
-
-    private void OnPaymentTermNative(ChangeEventArgs e)
-    {
-        _header.PaymentTerm = e.Value?.ToString() ?? "";
     }
 
     private void OnDeliveryTermInput(ChangeEventArgs e)
@@ -1147,7 +1168,7 @@
 
         if (string.IsNullOrWhiteSpace(_header.PaymentTerm))
         {
-            Notify.Show("请选择付款条件", Severity.Warning);
+            Notify.Show("付款条件未从 CRM 带出，请确认客户编号后重新回车带出", Severity.Warning);
             return;
         }
 

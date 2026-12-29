@@ -105,6 +105,12 @@ public sealed class RemoteLxListDto
     /// <summary>该阶段最近一次单据变更时间，用于阶段列的悬停提示。</summary>
     public DateTime? StageTime { get; set; }
 
+    /// <summary>
+    /// 进入当前节点的时间（停留时长起点），用于「提醒邮件」里说明卡了多久。
+    /// 取版本表 NodeEnterTime；老数据为空时由流程日志或阶段时间兜底。
+    /// </summary>
+    public DateTime? NodeEnterTime { get; set; }
+
     public string? UpdatePersonCode { get; set; }
     public string? UpdatePersonName { get; set; }
     public DateTime? UpdateTime { get; set; }

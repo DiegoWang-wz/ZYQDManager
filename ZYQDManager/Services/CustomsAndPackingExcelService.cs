@@ -571,10 +571,10 @@ public class CustomsAndPackingExcelService
 
     /// <summary>
     /// 内销生产装箱单（模板 wwwroot/Templates/内销/装箱单模板-生产.xlsx）：
-    /// 19 列，第 3 行为数据行，第 4 行为 *TOTAL 合计行（插行后随之下移）。
-    /// A 客户外箱标志 / B 箱唛1 / C 箱唛2 / D 铭牌 / E 镭雕 / F 客户PO号 / G 客户型号 /
-    /// H SAP订单号 / I SAP物料代码 / J 物料名称 / K 数量 / L 打包方式 / M 箱数 /
-    /// N 纸箱尺寸 / O 净重 / P 毛重 / Q 总净重 / R 总毛重 / S 体积。
+    /// 21 列，第 3 行为数据行，第 4 行为 *TOTAL 合计行（插行后随之下移）。
+    /// A 客户外箱标志 / B 箱唛1 / C 箱唛2 / D 铭牌1 / E 铭牌1类型 / F 铭牌2 / G 铭牌2类型 /
+    /// H 客户PO号 / I 客户型号 / J SAP订单号 / K SAP物料代码 / L 物料名称 / M 数量 /
+    /// N 打包方式 / O 箱数 / P 纸箱尺寸 / Q 净重 / R 毛重 / S 总净重 / T 总毛重 / U 体积。
     /// </summary>
     private async Task FillDomesticProductAsync(
         IXLWorksheet ws,
@@ -606,41 +606,82 @@ public class CustomsAndPackingExcelService
             if (!TryPicture(ws, images, item.Box_label_url2, r, 2))
                 Set(ws, r, 2, await ResolveBoxLabelAsync(item, prefer2: true, ct, domestic: true));
 
-            // D 铭牌图片（无图写「无」）；E 镭雕 = 合同基础的铭牌类型（镭雕铭牌 / 打印贴纸 / 外购铭牌）。
+            // D 铭牌1 图片（无图写「无」）、E 铭牌1类型；F 铭牌2 图片、G 铭牌2类型。
             // 内销基础数据不少铭牌是 WPS 内嵌图片公式（=DISPIMG(...)）取不到图片本体，
-            // 但类型已维护，E 列仍按类型输出，避免工艺信息丢失。
+            // 但类型已维护，类型列仍按类型输出，避免工艺信息丢失。
             var (npUrl1, npType1, npUrl2, npType2) = LookupNameplate(typeMap, item);
-            var npUrl = !string.IsNullOrWhiteSpace(npUrl1) ? npUrl1 : npUrl2;
-            var npType = !string.IsNullOrWhiteSpace(npUrl1) ? npType1 : npType2;
-            var hasNp = TryPicture(ws, images, npUrl, r, 3);
-            if (!hasNp)
-                Set(ws, r, 3, "无");
-            Set(ws, r, 4, npType);
+            PutNameplate(ws, images, npUrl1, r, 3, npType1, 4);
+            PutNameplate(ws, images, npUrl2, r, 5, npType2, 6);
 
-            Set(ws, r, 5, item.Client_poNo); // F 客户PO号
-            // G 客户型号：内销基础数据常填在 materiaCust，materialModel 为空时回退
-            Set(ws, r, 6, FirstNonBlank(item.materialModel, item.materiaCust));
-            Set(ws, r, 7, item.SAP_order_NO); // H *SAP订单号
-            Set(ws, r, 8, item.materialNo);   // I *SAP物料代码
-            Set(ws, r, 9, item.materialName); // J *物料名称
-            SetNum(ws, r, 10, item.qty, "General"); // K *数量
-            Set(ws, r, 11, FormatPacking(item));    // L 打包方式
-            SetNum(ws, r, 12, item.box_qty, "General"); // M *箱数
-            Set(ws, r, 13, item.Carton_Size);            // N 纸箱尺寸
-            SetNum(ws, r, 14, item.Net_weight, "0.00");        // O *净重
-            SetNum(ws, r, 15, item.gross_weight, "0.00");      // P *毛重
-            SetNum(ws, r, 16, item.total_Net_weight, "0.00");  // Q 总净重
-            SetNum(ws, r, 17, item.total_gross_weight, "0.00"); // R 总毛重
-            SetNum(ws, r, 18, item.volume, "0.00");            // S *体积
+            Set(ws, r, 7, item.Client_poNo); // H 客户PO号
+            // I 客户型号：内销基础数据常填在 materiaCust，materialModel 为空时回退
+            Set(ws, r, 8, FirstNonBlank(item.materialModel, item.materiaCust));
+            Set(ws, r, 9, item.SAP_order_NO); // J *SAP订单号
+            Set(ws, r, 10, item.materialNo);  // K *SAP物料代码
+            Set(ws, r, 11, item.materialName); // L *物料名称
+            // 输入列写数值；箱数/总净重/总毛重/体积写 Excel 公式，改数量后可重算（内销不涉及托盘）。
+            WriteDomesticCalcRow(ws, r, item);
+            Set(ws, r, 13, FormatPacking(item));    // N 打包方式
+            Set(ws, r, 15, item.Carton_Size);       // P 纸箱尺寸
         }
 
         var totalRow = dataNpoi + lists.Count;
-        SetNum(ws, totalRow, 10, main.all_qty, "General");
-        SetNum(ws, totalRow, 12, main.all_box_qty, "General");
-        SetNum(ws, totalRow, 16, main.all_total_Net_weight, "0.00");
-        SetNum(ws, totalRow, 17, main.all_total_gross_weight, "0.00");
-        SetNum(ws, totalRow, 18, main.all_volume, "0.00");
+        var firstExcel = dataNpoi + 1;
+        var lastExcel = dataNpoi + lists.Count;
+        WriteDomesticTotalFormulas(ws, totalRow, firstExcel, lastExcel, main);
+        HideCustomsHelperColumns(ws);
         Set(ws, 0, 0, title);
+    }
+
+    /// <summary>内销明细：数量/净重/毛重写数值，箱数/总净重/总毛重/体积写公式（不涉及托盘）。</summary>
+    private void WriteDomesticCalcRow(IXLWorksheet ws, int npoiRow, ZyqdCustomsAndPackingModel item)
+    {
+        var excelRow = npoiRow + 1;
+        var packing = ParsePositiveLocal(item.Packing_method, 1);
+
+        // 隐藏辅助列：打包数、纸箱尺寸拆分
+        SetNum(ws, npoiRow, HelperPack, packing, "0.######");
+        WriteSizeHelpers(ws, npoiRow, HelperCartonW, item.Carton_Size);
+
+        SetNum(ws, npoiRow, 12, item.qty, "General");      // M 数量
+        SetNum(ws, npoiRow, 16, item.Net_weight, "0.00");  // Q 净重
+        SetNum(ws, npoiRow, 17, item.gross_weight, "0.00"); // R 毛重
+
+        var m = $"M{excelRow}";
+        var q = $"Q{excelRow}";
+        var r = $"R{excelRow}";
+        var ax = ColLetter(HelperPack + 1) + excelRow;
+        var bj = ColLetter(HelperCartonW + 1) + excelRow;
+        var bk = ColLetter(HelperCartonW + 2) + excelRow;
+        var bl = ColLetter(HelperCartonW + 3) + excelRow;
+
+        // O 箱数 = CEILING(数量/打包, 1)
+        SetFormula(ws, npoiRow, 14,
+            $"IFERROR(CEILING({m}/{ax},1),0)", item.box_qty);
+        // S 总净重 = ROUND(数量/打包*净重, 2)
+        SetFormula(ws, npoiRow, 18,
+            $"IFERROR(ROUND({m}/{ax}*{q},2),0)", item.total_Net_weight, "0.00");
+        // T 总毛重 = ROUND(数量/打包*毛重, 2)，内销不加托盘重
+        SetFormula(ws, npoiRow, 19,
+            $"IFERROR(ROUND({m}/{ax}*{r},2),0)", item.total_gross_weight, "0.00");
+        // U 体积 = CEILING(箱数*纸箱长*宽*高 / 1e9, 0.01)
+        SetFormula(ws, npoiRow, 20,
+            $"IFERROR(CEILING(O{excelRow}*{bj}*{bk}*{bl}/1000000000,0.01),0)",
+            item.volume, "0.00");
+    }
+
+    private void WriteDomesticTotalFormulas(
+        IXLWorksheet ws,
+        int totalNpoiRow,
+        int firstExcelRow,
+        int lastExcelRow,
+        ZyqdCustomsAndPackingModel main)
+    {
+        SetFormula(ws, totalNpoiRow, 12, $"SUM(M{firstExcelRow}:M{lastExcelRow})", main.all_qty, "General");
+        SetFormula(ws, totalNpoiRow, 14, $"SUM(O{firstExcelRow}:O{lastExcelRow})", main.all_box_qty);
+        SetFormula(ws, totalNpoiRow, 18, $"SUM(S{firstExcelRow}:S{lastExcelRow})", main.all_total_Net_weight, "0.00");
+        SetFormula(ws, totalNpoiRow, 19, $"SUM(T{firstExcelRow}:T{lastExcelRow})", main.all_total_gross_weight, "0.00");
+        SetFormula(ws, totalNpoiRow, 20, $"SUM(U{firstExcelRow}:U{lastExcelRow})", main.all_volume, "0.00");
     }
 
     private static string BuildDomesticTitle(ZyqdCustomsAndPackingModel main, List<ZyqdCustomsAndPackingModel> lists)
@@ -1298,7 +1339,8 @@ public class CustomsAndPackingExcelService
     private static bool TryParseSizeLocal(string? size, out double a, out double b, out double c)
     {
         a = b = c = 0;
-        var parts = (size ?? "").Split('*', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var parts = (size ?? "").Split(['*', '/', '×', 'x', 'X', '-', ' '],
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 3) return false;
         if (double.TryParse(parts[0], NumberStyles.Any, CultureInfo.InvariantCulture, out a)
             && double.TryParse(parts[1], NumberStyles.Any, CultureInfo.InvariantCulture, out b)

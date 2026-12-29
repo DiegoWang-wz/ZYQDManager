@@ -398,12 +398,12 @@ public class CotractBaseService
         line.Carton_Size = data.CartonSize;
         line.Net_weight = data.NetWeight;
         line.gross_weight = data.GrossWeight;
-        // 内销没有手工打托入口，打托方式/托盘尺寸从内销基础数据带出；外销保留用户手填值不覆盖
+        // 内销不涉及托盘：清空托盘字段，不做托盘计算；外销保留用户手填值不覆盖
         if (domestic)
         {
-            line.Pallet_Size = data.PalletSize;
-            line.palletizing_method = data.PalletizingMethod;
-            line.palletizing_method_unit = data.PalletizingMethodUnit;
+            line.Pallet_Size = null;
+            line.palletizing_method = null;
+            line.palletizing_method_unit = null;
         }
     }
 
@@ -432,12 +432,12 @@ public class CotractBaseService
         row.Carton_Size = data.CartonSize;
         row.Net_weight = data.NetWeight;
         row.gross_weight = data.GrossWeight;
-        // 内销没有手工打托入口，打托方式/托盘尺寸从内销基础数据带出；外销保留用户手填值不覆盖
+        // 内销不涉及托盘：清空托盘字段，不做托盘计算；外销保留用户手填值不覆盖
         if (domestic)
         {
-            row.Pallet_Size = data.PalletSize;
-            row.palletizing_method = data.PalletizingMethod;
-            row.palletizing_method_unit = data.PalletizingMethodUnit;
+            row.Pallet_Size = null;
+            row.palletizing_method = null;
+            row.palletizing_method_unit = null;
         }
     }
 

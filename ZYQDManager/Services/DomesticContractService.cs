@@ -316,7 +316,7 @@ public class DomesticContractService
         if (string.IsNullOrWhiteSpace(header.SignDate))
             return "请填写签订日期";
         if (string.IsNullOrWhiteSpace(header.PaymentTerm))
-            return "请选择付款条件";
+            return "付款条件未从 CRM 带出，请确认客户编号后重新带出";
         if (lines.Count == 0)
             return "请至少添加一行明细";
         for (var i = 0; i < lines.Count; i++)

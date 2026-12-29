@@ -97,8 +97,10 @@
                     <MudTh>客户外箱标志</MudTh>
                     <MudTh>箱唛1</MudTh>
                     <MudTh>箱唛2</MudTh>
-                    <MudTh>铭牌</MudTh>
-                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.nameplate_type">镭雕</MudTableSortLabel></MudTh>
+                    <MudTh>铭牌1</MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.nameplate_type">铭牌1类型</MudTableSortLabel></MudTh>
+                    <MudTh>铭牌2</MudTh>
+                    <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.nameplate_type2">铭牌2类型</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.Client_poNo">客户PO号</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.materialModel">客户型号</MudTableSortLabel></MudTh>
                     <MudTh><MudTableSortLabel T="CustomsAndPackingLineDto" SortBy="x => x.SAP_order_NO">SAP订单号</MudTableSortLabel></MudTh>
@@ -134,10 +136,16 @@
                         <CpkLineImg Label="箱唛2" Value="@line.Box_label_url2" ReadOnly="true"/>
                     </MudTd>
                     <MudTd Class="cpk-img-cell">
-                        <CpkLineImg Label="铭牌" Value="@NameplatePreviewUrl(line)" ReadOnly="true"/>
+                        <CpkLineImg Label="铭牌1" Value="@line.nameplate_url" ReadOnly="true"/>
                     </MudTd>
                     <MudTd>
-                        <CpkFitText Value="@NameplateType(line)" ReadOnly="true" MinChars="4"/>
+                        <CpkFitText Value="@line.nameplate_type" ReadOnly="true" MinChars="4"/>
+                    </MudTd>
+                    <MudTd Class="cpk-img-cell">
+                        <CpkLineImg Label="铭牌2" Value="@line.nameplate_url2" ReadOnly="true"/>
+                    </MudTd>
+                    <MudTd>
+                        <CpkFitText Value="@line.nameplate_type2" ReadOnly="true" MinChars="4"/>
                     </MudTd>
                     <MudTd>
                         <CpkFitText Value="@line.Client_poNo" ValueChanged="v => line.Client_poNo = v" Disabled="_busy"/>
@@ -209,6 +217,8 @@
                     </MudTd>
                 </RowTemplate>
                 <FooterContent>
+                    <MudTd></MudTd>
+                    <MudTd></MudTd>
                     <MudTd></MudTd>
                     <MudTd></MudTd>
                     <MudTd></MudTd>
@@ -818,12 +828,6 @@
     private static string? CustomerModel(CustomsAndPackingLineDto line)
         => FirstNonBlank(line.materialModel, line.materiaCust);
 
-    private static string? NameplatePreviewUrl(CustomsAndPackingLineDto line)
-        => !LegacyFileUrl.IsBlankOrPlaceholder(line.nameplate_url) ? line.nameplate_url : line.nameplate_url2;
-
-    private static string? NameplateType(CustomsAndPackingLineDto line)
-        => !LegacyFileUrl.IsBlankOrPlaceholder(line.nameplate_url) ? line.nameplate_type : line.nameplate_type2;
-
     private static string FormatPacking(CustomsAndPackingLineDto line)
     {
         var baseText = (line.Packing_method ?? "") + (line.Packing_method_unit ?? "");
@@ -868,12 +872,8 @@
             Packing_method = row.Packing_method,
             Packing_method_unit = row.Packing_method_unit,
             Carton_Size = row.Carton_Size,
-            Pallet_Size = row.Pallet_Size,
-            palletizing_method = row.palletizing_method,
-            palletizing_method_unit = row.palletizing_method_unit,
             Net_weight = row.Net_weight,
             gross_weight = row.gross_weight,
-            var4 = row.var4,
             packing_unit = "箱",
             sample_type = "",
             SAP_order_NO = row.SAP_order_NO,
