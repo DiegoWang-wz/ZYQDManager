@@ -891,7 +891,8 @@
             nameplate_url2 = row.nameplate_url2,
             nameplate_type2 = NameplateTypes.Normalize(row.nameplate_type2),
             Customer_destination_country = "中国",
-            Domestic = true
+            Domestic = true,
+            Remark = row.Notes
         };
         CustomsAndPackingCalc.RecalcLine(line);
         _lines.Add(line);
@@ -944,6 +945,9 @@
             return false;
 
         await CotractBase.ApplyPackingBasicDataAsync(_header.ClientNo, _lines, domestic: true);
+        if (await BlockOnNameplateTypeIssuesAsync("保存", legacyOnly: true))
+            return false;
+
         CustomsAndPackingCalc.RecalcAllLines(_lines);
         RefreshSummary();
         _header.var6 = CustomsAndPackingService.DomesticSource;
@@ -988,11 +992,36 @@
         finally { _busy = false; }
     }
 
+    private async Task<bool> BlockOnNameplateTypeIssuesAsync(string action, bool legacyOnly = false)
+    {
+        var issues = CustomsAndPackingExcelService.FindNameplateTypeIssues(_header.ClientNo, _lines, legacyOnly);
+        if (issues.Count == 0)
+            return false;
+
+        var go = await DialogService.ShowMessageBoxAsync(
+            $"无法{action}",
+            CustomsAndPackingExcelService.FormatNameplateTypeIssues(issues)
+            + "\n\n点击「去维护」打开对应合同基础数据。",
+            yesText: "去维护",
+            cancelText: "关闭");
+        if (go == true)
+        {
+            var first = issues[0];
+            if (first.BaseId is int id and > 0)
+                await TabNav.OpenAsync($"/contract-base/{id}?edit=true");
+            else
+                NavManager.NavigateTo("/contract-base");
+        }
+        return true;
+    }
+
     private async Task ExportExcelAsync(string type)
     {
         if (!ValidateLines("导出"))
             return;
         if (!await ConfirmSaveBeforeExportAsync())
+            return;
+        if (await BlockOnNameplateTypeIssuesAsync("导出"))
             return;
 
         _busy = true;

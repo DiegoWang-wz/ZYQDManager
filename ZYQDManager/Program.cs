@@ -128,6 +128,27 @@ builder.Services.AddHttpClient(OaApiOptions.HttpClientName, (sp, client) =>
             handler.AllowAutoRedirect = false;
         return handler;
     });
+builder.Services.Configure<IamOptions>(builder.Configuration.GetSection(IamOptions.SectionName));
+builder.Services.AddHttpClient(IamOptions.HttpClientName, (sp, client) =>
+    {
+        var opts = sp.GetRequiredService<IOptions<IamOptions>>().Value;
+        var baseUrl = (opts.BaseUrl ?? "").Trim().TrimEnd('/');
+        if (!string.IsNullOrEmpty(baseUrl))
+            client.BaseAddress = new Uri(baseUrl + "/");
+        client.Timeout = TimeSpan.FromSeconds(30);
+    })
+    .ConfigurePrimaryHttpMessageHandler(sp =>
+    {
+        var opts = sp.GetRequiredService<IOptions<IamOptions>>().Value;
+        var handler = new HttpClientHandler
+        {
+            UseProxy = false,
+            Proxy = null
+        };
+        if (opts.IgnoreSslCertificateErrors)
+            handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+        return handler;
+    });
 builder.Services.Configure<CentralApiOptions>(builder.Configuration.GetSection(CentralApiOptions.SectionName));
 builder.Services.AddHttpClient(CentralApiOptions.HttpClientName, (sp, client) =>
     {
@@ -174,11 +195,16 @@ builder.Services.AddHttpClient(InvoiceKpOptions.RateHttpClientName, (sp, client)
         ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
     });
 builder.Services.AddSingleton<AdminEmailStore>();
+// 项目管理邮件提醒总开关（全局瞬时生效，状态落盘 logs/project-mail-switch.json）
+builder.Services.AddSingleton<ProjectMailSwitch>();
 builder.Services.AddScoped<IAppService, AppService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();
 builder.Services.AddScoped<CentralUserInformationService>();
 builder.Services.AddScoped<CentralAuthService>();
+builder.Services.AddScoped<IamAuthService>();
+builder.Services.AddScoped<SsoLoginService>();
+builder.Services.AddSingleton<IamSsoTicketStore>();
 builder.Services.AddScoped<CentralUserManagementService>();
 builder.Services.AddScoped<OaDispatchService>();
 // 角色判定：统一走 JcCommonApi（ZYQDManager 系统下的 Role），不再维护本地角色成员表
@@ -187,6 +213,8 @@ builder.Services.AddScoped<UserCustomerAssignService>();
 builder.Services.AddScoped<AdminNotifyService>();
 // 项目流转邮件提醒：提交给下一步处理人时发带直达链接的邮件
 builder.Services.AddScoped<ProjectTodoNotifyService>();
+// 组织架构维护（部门 / 子部门树）
+builder.Services.AddScoped<OrgDepartmentService>();
 builder.Services.AddScoped<ProjectListService>();
 builder.Services.AddScoped<MotorLxService>();
 // 项目模块：单据读写、流程流转、签字版落盘、Excel/PDF 导出

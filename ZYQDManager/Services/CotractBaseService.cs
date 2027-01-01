@@ -179,7 +179,8 @@ public class CotractBaseService
         double GrossWeight,
         string? PalletSize,
         string? PalletizingMethod,
-        string? PalletizingMethodUnit);
+        string? PalletizingMethodUnit,
+        string? Notes);
 
     private static string PackingBasicDataKey(string? clientNo, string? materialNo)
     {
@@ -268,7 +269,8 @@ public class CotractBaseService
                 x.gross_weight,
                 x.Pallet_Size,
                 x.palletizing_method,
-                x.palletizing_method_unit
+                x.palletizing_method_unit,
+                x.Notes
             })
             .ToListAsync(ct);
 
@@ -307,7 +309,8 @@ public class CotractBaseService
                 r.gross_weight,
                 r.Pallet_Size,
                 r.palletizing_method,
-                r.palletizing_method_unit);
+                r.palletizing_method_unit,
+                r.Notes);
         }
 
         // 最终 map：用原始传入的 clientNo 作为 key
@@ -404,6 +407,7 @@ public class CotractBaseService
             line.Pallet_Size = null;
             line.palletizing_method = null;
             line.palletizing_method_unit = null;
+            line.Remark = data.Notes;
         }
     }
 
@@ -438,6 +442,7 @@ public class CotractBaseService
             row.Pallet_Size = null;
             row.palletizing_method = null;
             row.palletizing_method_unit = null;
+            row.Remark = data.Notes;
         }
     }
 
@@ -1657,9 +1662,9 @@ public class CotractBaseService
         if (hasNp2 && string.IsNullOrWhiteSpace(item.nameplate_type2))
             return "已上传铭牌图片2，请选择铭牌2类型";
         if (!NameplateTypes.IsAllowedOrEmpty(item.nameplate_type))
-            return "铭牌1类型只能为空或：镭雕铭牌 / 打印贴纸 / 外购铭牌";
+            return $"铭牌1类型只能为空或：{string.Join(" / ", NameplateTypes.All)}";
         if (!NameplateTypes.IsAllowedOrEmpty(item.nameplate_type2))
-            return "铭牌2类型只能为空或：镭雕铭牌 / 打印贴纸 / 外购铭牌";
+            return $"铭牌2类型只能为空或：{string.Join(" / ", NameplateTypes.All)}";
         if (string.IsNullOrWhiteSpace(item.Packing_method))
             return "打包方式必填";
         if (string.IsNullOrWhiteSpace(item.Packing_method_unit))

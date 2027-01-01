@@ -1,0 +1,115 @@
+@page "/sso-login"
+@layout Layout.LoginLayout
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject CentralAuthService Auth
+@inject IamSsoTicketStore Tickets
+@inject NavigationManager Nav
+
+<PageTitle>登录 - 遮阳管理系统</PageTitle>
+
+<MudPaper Class="sso-card pa-8" Elevation="8">
+    <MudStack AlignItems="AlignItems.Center" Spacing="4">
+        <div class="sso-header">
+            <MudText Class="sso-title" Typo="Typo.h6">遮阳管理系统</MudText>
+            <div class="sso-line" aria-hidden="true"></div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Variant="Variant.Filled">@_error</MudAlert>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       Class="sso-btn"
+                       FullWidth="true"
+                       OnClick="@(() => Nav.NavigateTo("/login", replace: true))">
+                返回登录页
+            </MudButton>
+        }
+        else
+        {
+            <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large"/>
+            <MudText Typo="Typo.body2" Style="color:#546e7a;">正在完成单点登录…</MudText>
+        }
+    </MudStack>
+</MudPaper>
+
+<style>
+    .sso-card {
+        width: 100%;
+        max-width: 360px;
+        border-radius: 14px !important;
+        border: 2px solid #1976d2;
+        box-shadow: 0 0 0 1px rgba(25, 118, 210, 0.12), 0 8px 24px rgba(13, 71, 161, 0.18) !important;
+        background: #fff !important;
+        box-sizing: border-box;
+    }
+
+    .sso-header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        width: 100%;
+        color: #1976d2;
+    }
+
+    .sso-title {
+        flex: 0 0 auto;
+        font-weight: 700 !important;
+        color: inherit !important;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+    }
+
+    .sso-line {
+        flex: 1 1 auto;
+        height: 2px;
+        background-color: currentColor !important;
+        border-radius: 1px;
+        min-width: 0;
+    }
+
+    .sso-btn.mud-button-root {
+        height: 44px !important;
+        text-transform: none !important;
+        border: 2px solid #1976d2 !important;
+    }
+</style>
+
+@code {
+    private string? _ticket;
+    private string? _error;
+    private bool _handled;
+
+    [SupplyParameterFromQuery(Name = "ticket")]
+    public string? Ticket { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _handled) return;
+        _handled = true;
+
+        _ticket = Ticket;
+        var auth = Tickets.TryTake(_ticket);
+        if (auth is null)
+        {
+            _error = "单点登录票据无效或已过期，请从 IAM 门户重新进入。";
+            StateHasChanged();
+            return;
+        }
+
+        try
+        {
+            await Auth.SetStoredAsync(auth);
+        }
+        catch (Exception ex)
+        {
+            _error = "写入登录态失败：" + ex.Message;
+            StateHasChanged();
+            return;
+        }
+
+        Nav.NavigateTo(TargetAfterLogin(auth.Role), replace: true);
+    }
+
+    private static string TargetAfterLogin(string? role) => AppRoles.HomePath(role);
+}

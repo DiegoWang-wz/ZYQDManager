@@ -1540,7 +1540,7 @@
             if (await ApplyClientPaymentAsync(notify: false))
                 oks.Add("定金和付款方式");
             else
-                warns.Add("该客户尚未维护付款方式，请先到「客户付款方式」维护");
+                warns.Add("该客户尚未维护付款方式，请先到「外销客户付款方式」维护");
 
             // 发票号：新建（尚无号）时整串生成；已有号时售达方变更只换名字段，
             // 保留日期前缀与序号后缀，避免隔天编辑把日期段也改掉。
@@ -1856,7 +1856,7 @@
         {
             _paymentLocked = false;
             if (notify)
-                Notify.Show("该客户尚未维护付款方式，请先到「客户付款方式」维护", Severity.Warning);
+                Notify.Show("该客户尚未维护付款方式，请先到「外销客户付款方式」维护", Severity.Warning);
             return false;
         }
 
@@ -2121,13 +2121,13 @@
 
         if (!await ApplyClientPaymentAsync(notify: false))
         {
-            Notify.Show("该客户尚未维护付款方式，请先到「客户付款方式」维护后再保存", Severity.Error);
+            Notify.Show("该客户尚未维护付款方式，请先到「外销客户付款方式」维护后再保存", Severity.Error);
             return false;
         }
 
         if (string.IsNullOrWhiteSpace(_header.var3))
         {
-            Notify.Show("付款方式为空，请先到「客户付款方式」完善该客户资料", Severity.Error);
+            Notify.Show("付款方式为空，请先到「外销客户付款方式」完善该客户资料", Severity.Error);
             return false;
         }
 

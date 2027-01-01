@@ -41,6 +41,7 @@ public class ProjectTodoNotifyService
     private readonly IConfiguration _config;
     private readonly NavigationManager _nav;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ProjectMailSwitch _mailSwitch;
     private readonly ILogger<ProjectTodoNotifyService> _logger;
 
     public ProjectTodoNotifyService(
@@ -48,14 +49,22 @@ public class ProjectTodoNotifyService
         IConfiguration config,
         NavigationManager nav,
         IServiceScopeFactory scopeFactory,
+        ProjectMailSwitch mailSwitch,
         ILogger<ProjectTodoNotifyService> logger)
     {
         _db = db;
         _config = config;
         _nav = nav;
         _scopeFactory = scopeFactory;
+        _mailSwitch = mailSwitch;
         _logger = logger;
     }
+
+    /// <summary>当前是否允许发送项目提醒邮件（全局总开关）。</summary>
+    public bool IsEnabled => _mailSwitch.Enabled;
+
+    /// <summary>切换全局总开关：true 开启，false 关闭（测试期）。</summary>
+    public void SetSwitch(bool enabled) => _mailSwitch.Set(enabled);
 
     /// <summary>
     /// 给下一步处理人发提醒邮件。调用方只管把「谁、什么事、哪张单」传进来，
@@ -77,6 +86,13 @@ public class ProjectTodoNotifyService
     {
         try
         {
+            // 全局总开关关闭（测试期）时一律不发邮件，调用方拿到 queued=0
+            if (!_mailSwitch.Enabled)
+            {
+                _logger.LogInformation("项目邮件提醒已关闭，跳过发送：{Title}", title);
+                return (0, []);
+            }
+
             var wanted = Normalize(empNos);
             if (wanted.Count == 0) return (0, []);
 
@@ -223,6 +239,9 @@ public class ProjectTodoNotifyService
     {
         try
         {
+            // 邮件提醒已关闭时不提示缺邮箱，避免提交时弹无意义的确认框
+            if (!_mailSwitch.Enabled) return [];
+
             var wanted = Normalize(empNos);
             if (wanted.Count == 0) return [];
 

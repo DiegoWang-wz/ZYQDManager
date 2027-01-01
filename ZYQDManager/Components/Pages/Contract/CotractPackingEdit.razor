@@ -1681,6 +1681,9 @@
             return false;
 
         await CotractBase.ApplyPackingBasicDataAsync(_header.ClientNo, _lines);
+        if (await BlockOnNameplateTypeIssuesAsync("保存", legacyOnly: true))
+            return false;
+
         CustomsAndPackingCalc.RecalcAllLines(_lines);
         RefreshSummary();
         _busy = true;
@@ -1721,36 +1724,41 @@
         finally { _busy = false; }
     }
 
+    /// <summary>
+    /// 铭牌类型拦截（与导出前的缺类型提示同一套对话框）：合同基础有铭牌图但未维护类型，
+    /// 或类型仍是旧值「打印贴纸」时弹窗说明并提供「去维护」跳转合同基础数据编辑页。
+    /// </summary>
+    private async Task<bool> BlockOnNameplateTypeIssuesAsync(string action, bool legacyOnly = false)
+    {
+        var issues = CustomsAndPackingExcelService.FindNameplateTypeIssues(_header.ClientNo, _lines, legacyOnly);
+        if (issues.Count == 0)
+            return false;
+
+        var go = await DialogService.ShowMessageBoxAsync(
+            $"无法{action}",
+            CustomsAndPackingExcelService.FormatNameplateTypeIssues(issues)
+            + "\n\n点击「去维护」打开对应合同基础数据。",
+            yesText: "去维护",
+            cancelText: "关闭");
+        if (go == true)
+        {
+            var first = issues[0];
+            if (first.BaseId is int id and > 0)
+                await TabNav.OpenAsync($"/contract-base/{id}?edit=true");
+            else
+                NavManager.NavigateTo("/contract-base");
+        }
+        return true;
+    }
+
     private async Task ExportExcelAsync(string type)
     {
         if (!ValidateLines("导出"))
             return;
         if (!await ConfirmSaveBeforeExportAsync())
             return;
-
-        if (type is "报关" or "生产")
-        {
-            var issues = await PackingExcel.FindMissingNameplateTypesAsync(_header.DocumentGuid);
-            if (issues.Count > 0)
-            {
-                var go = await DialogService.ShowMessageBoxAsync(
-                    "无法导出",
-                    CustomsAndPackingExcelService.FormatNameplateTypeIssues(issues)
-                    + "\n\n点击「去维护」打开对应合同基础数据。",
-                    yesText: "去维护",
-                    cancelText: "关闭");
-                if (go == true)
-                {
-                    var first = issues[0];
-                    if (first.BaseId is int id and > 0)
-                        await TabNav.OpenAsync($"/contract-base/{id}?edit=true");
-                    else
-                        NavManager.NavigateTo("/contract-base");
-                }
-
-                return;
-            }
-        }
+        if (type is "报关" or "生产" && await BlockOnNameplateTypeIssuesAsync("导出"))
+            return;
 
         _busy = true;
         Notify.Show($"正在生成 Excel（{type}），请稍候…", Severity.Info);

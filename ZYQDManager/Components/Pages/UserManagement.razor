@@ -1,5 +1,7 @@
 @page "/UserManagement"
 @page "/personnel"
+@page "/organization"
+@page "/org"
 @rendermode InteractiveServer
 @using ZYQDManager.Components.Pages.Contract
 @inject CentralAuthService Auth
@@ -9,8 +11,93 @@
 @inject UserCustomerAssignService CustomerAssign
 @inject CotractBaseService CotractBase
 @inject LastListReturnService LastListReturn
+@inject OrgDepartmentService OrgDepartments
 
 <PageTitle>人员管理</PageTitle>
+
+<div class="personnel-layout">
+<MudPaper Class="org-panel pa-0" Outlined="true">
+    <div class="org-panel-head">
+        <MudText Typo="Typo.subtitle2" Class="org-panel-title">组织架构</MudText>
+        <div class="org-panel-actions">
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" Color="Color.Default"
+                           title="刷新组织架构" OnClick="ReloadOrgAsync" Disabled="_orgBusy"/>
+            <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small" Color="Color.Primary"
+                           title="新增部门" OnClick="@(() => OpenCreateOrg(null))" Disabled="_orgBusy"/>
+        </div>
+    </div>
+    <div class="org-tree">
+        @if (_orgLoading)
+        {
+            <div class="org-tree-empty">
+                <MudProgressCircular Size="Size.Small" Indeterminate="true"/>
+                <span>载入中…</span>
+            </div>
+        }
+        else
+        {
+            <div class="org-node @(_selectedOrgId == -2 ? "is-selected" : "")"
+                 @onclick="@(() => SelectOrg(-2))">
+                <span class="org-toggle-empty"></span>
+                <span class="org-node-name">全部人员</span>
+                <span class="org-count">@_rows.Count</span>
+            </div>
+            @foreach (var n in VisibleOrgRows)
+            {
+                var row = n;
+                <div class="org-node @(_selectedOrgId == row.Model.Id ? "is-selected" : "")"
+                     style="padding-left:@(10 + row.Level * 16)px"
+                     @onclick="@(() => SelectOrg(row.Model.Id))">
+                    @if (row.HasChildren)
+                    {
+                        <button type="button" class="org-toggle"
+                                title="@(IsCollapsed(row.Model.Id) ? "展开" : "折叠")"
+                                @onclick="() => ToggleOrg(row.Model.Id)"
+                                @onclick:stopPropagation="true">
+                            <MudIcon Icon="@(IsCollapsed(row.Model.Id) ? Icons.Material.Filled.ChevronRight : Icons.Material.Filled.ExpandMore)"
+                                     Size="Size.Small"/>
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="org-toggle-empty"></span>
+                    }
+                    <span class="org-node-name @(row.Model.IsEnabled ? "" : "is-off")" title="@row.Model.Name">@row.Model.Name</span>
+                    <span class="org-count">@OrgMemberCount(row.Model.Id)</span>
+                    <span class="org-node-ops" @onclick:stopPropagation="true">
+                        <button type="button" title="上移" disabled="@(_orgBusy || !CanMoveOrg(row, -1))"
+                                @onclick="() => MoveOrgAsync(row.Model.Id, -1)">
+                            <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small"/>
+                        </button>
+                        <button type="button" title="下移" disabled="@(_orgBusy || !CanMoveOrg(row, 1))"
+                                @onclick="() => MoveOrgAsync(row.Model.Id, 1)">
+                            <MudIcon Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small"/>
+                        </button>
+                        <button type="button" title="新增下级" disabled="@_orgBusy"
+                                @onclick="() => OpenCreateOrg(row.Model.Id)">
+                            <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small"/>
+                        </button>
+                        <button type="button" title="编辑" disabled="@_orgBusy"
+                                @onclick="() => OpenEditOrg(row)">
+                            <MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Small"/>
+                        </button>
+                        <button type="button" title="删除" disabled="@_orgBusy"
+                                @onclick="() => DeleteOrgAsync(row)">
+                            <MudIcon Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small"/>
+                        </button>
+                    </span>
+                </div>
+            }
+            var unassigned = UnassignedCount;
+            <div class="org-node org-node-unassigned @(_selectedOrgId == -1 ? "is-selected" : "")"
+                 @onclick="@(() => SelectOrg(-1))">
+                <span class="org-toggle-empty"></span>
+                <span class="org-node-name">未分配部门</span>
+                <span class="org-count">@unassigned</span>
+            </div>
+        }
+    </div>
+</MudPaper>
 
 <div class="personnel-page">
     <MudPaper Class="pa-3" Outlined="true">
@@ -90,7 +177,6 @@
                 <MudTh>数据范围</MudTh>
                 <MudTh>部门</MudTh>
                 <MudTh>邮箱</MudTh>
-                <MudTh>电话</MudTh>
                 <MudTh>客户</MudTh>
                 <MudTh>操作</MudTh>
             </HeaderContent>
@@ -110,9 +196,8 @@
                         <MudText Typo="Typo.body2">@context.DataScopeText</MudText>
                     </MudTooltip>
                 </MudTd>
-                <MudTd DataLabel="部门">@Dash(context.Department)</MudTd>
+                <MudTd DataLabel="部门">@Dash(DeptDisplay(context.Department))</MudTd>
                 <MudTd DataLabel="邮箱">@Dash(context.Email)</MudTd>
-                <MudTd DataLabel="电话">@Dash(context.Phone)</MudTd>
                 <MudTd DataLabel="客户">
                     <MudChip T="string"
                              Size="Size.Small"
@@ -142,6 +227,41 @@
         }
     </MudPaper>
 </div>
+</div>
+
+@if (_orgDialogOpen)
+{
+    <div class="org-dialog-backdrop" @onclick="CloseOrgDialog">
+        <div class="org-dialog" @onclick:stopPropagation="true">
+            <div class="org-dialog-title">@(_orgEdit.Id > 0 ? "编辑部门" : "新增部门")</div>
+            <div class="org-dialog-body">
+                <div class="org-form-row">
+                    <span>部门名称</span>
+                    <input class="org-input" placeholder="如 遮阳研发一部" @bind="_orgEdit.Name"/>
+                </div>
+                <div class="org-form-row">
+                    <span>上级部门</span>
+                    <select class="org-input" @bind="_orgParentId">
+                        <option value="0">（无，顶级部门）</option>
+                        @foreach (var p in OrgParentOptions)
+                        {
+                            <option value="@p.Id">@p.DisplayName</option>
+                        }
+                    </select>
+                </div>
+                <div class="org-form-row org-inline">
+                    <label><input type="checkbox" @bind="_orgEdit.IsEnabled"/> 启用</label>
+                </div>
+            </div>
+            <div class="org-dialog-actions">
+                <button type="button" class="org-cancel-btn" @onclick="CloseOrgDialog" disabled="@_orgBusy">取消</button>
+                <button type="button" class="org-confirm-btn" @onclick="SaveOrgAsync" disabled="@_orgBusy">
+                    @(_orgBusy ? "保存中…" : "保存")
+                </button>
+            </div>
+        </div>
+    </div>
+}
 
 <MudDrawer @bind-Open="_dialogOpen" Anchor="Anchor.End" Variant="DrawerVariant.Temporary" OverlayAutoClose="true" Width="520px">
     <div class="pa-4">
@@ -157,12 +277,7 @@
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   InputType="InputType.Password"/>
-                    <MudSelect T="string" @bind-Value="DepartmentBind" Label="部门" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
-                        @foreach (var dept in ZyqdDepartments.Options(_edit.Department))
-                        {
-                            <MudSelectItem Value="@dept">@dept</MudSelectItem>
-                        }
-                    </MudSelect>
+                    <OrgTreeSelect Label="部门" Value="@(_edit.Department)" ValueChanged="OnDepartmentPicked" Nodes="_orgModels" Clearable="true"/>
                     <MudTextField @bind-Value="_edit.Email" Label="邮箱" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                     <MudTextField @bind-Value="_edit.Phone" Label="电话" Variant="Variant.Outlined" Margin="Margin.Dense"/>
                     <MudSelect T="string" @bind-Value="RoleBind" Label="本系统角色" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -432,7 +547,166 @@
 </MudDialog>
 
 <style>
+    /* ===== 人员管理 + 组织架构 合并版：左树右表 ===== */
+    .personnel-layout {
+        flex: 1 1 0;
+        display: flex;
+        gap: 12px;
+        height: 100%;
+        min-height: 0;
+        min-width: 0;
+    }
+
+    .org-panel {
+        width: 300px;
+        flex: 0 0 300px;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .org-panel-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--mud-palette-lines-default);
+        flex: 0 0 auto;
+    }
+
+    .org-panel-title {
+        font-weight: 600;
+        color: var(--mud-palette-text-primary);
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .org-panel-actions {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        flex: 0 0 auto;
+    }
+
+    .org-tree {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow: auto;
+        padding: 6px 6px 10px;
+    }
+
+    .org-tree-empty {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 10px;
+        color: var(--mud-palette-text-secondary);
+        font-size: 13px;
+    }
+
+    .org-node {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        min-height: 30px;
+        padding: 2px 6px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 13px;
+        color: var(--mud-palette-text-primary);
+    }
+
+    .org-node:hover {
+        background: var(--mud-palette-action-default-hover);
+    }
+
+    .org-node.is-selected {
+        background: rgba(25, 118, 210, .12);
+        color: var(--mud-palette-primary);
+        font-weight: 600;
+    }
+
+    .org-node-name {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .org-node-name.is-off {
+        color: var(--mud-palette-text-secondary);
+        text-decoration: line-through;
+    }
+
+    .org-count {
+        flex: 0 0 auto;
+        min-width: 22px;
+        text-align: right;
+        font-size: 11px;
+        color: var(--mud-palette-text-secondary);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .org-toggle {
+        flex: 0 0 22px;
+        width: 22px;
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: #607d8b;
+        cursor: pointer;
+    }
+    .org-toggle:hover { background: #eceff1; color: #1a237e; }
+
+    .org-toggle-empty {
+        flex: 0 0 22px;
+        width: 22px;
+        height: 22px;
+        display: inline-block;
+    }
+
+    .org-node-ops {
+        display: none;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 0;
+    }
+    .org-node:hover .org-node-ops { display: inline-flex; }
+    .org-node:hover .org-count { display: none; }
+
+    .org-node-ops button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--mud-palette-text-secondary);
+        cursor: pointer;
+    }
+    .org-node-ops button:hover { background: var(--mud-palette-action-default-hover); color: var(--mud-palette-primary); }
+    .org-node-ops button:disabled { opacity: .35; cursor: not-allowed; }
+
+    .org-node-unassigned {
+        border-top: 1px dashed var(--mud-palette-lines-default);
+        margin-top: 6px;
+        padding-top: 6px;
+        color: var(--mud-palette-text-secondary);
+    }
+
     .personnel-page {
+        flex: 1 1 0;
+        min-width: 0;
         flex: 1 1 0;
         display: flex;
         flex-direction: column;
@@ -633,7 +907,6 @@
         ("ViewAllCustomers", "数据范围"),
         ("Department", "部门"),
         ("Email", "邮箱"),
-        ("Phone", "电话"),
         ("Customer", "客户"),
         ("Status", "状态"),
     ];
@@ -660,6 +933,18 @@
     private List<CustomerOptionDto> _catalog = new();
     private SaveManagedUserDto _edit = new();
     private Dictionary<string, ControlPermissionApiDto>? _existingControls;
+
+    /// <summary>打开编辑抽屉时的账号字段快照：保存时只提交真正变化的账号/权限项，
+    /// 避免管理员改部门、邮箱等档案信息时去调账号更新接口而撞「不能修改管理员账号」的限制。</summary>
+    private sealed class EditAccountSnapshot
+    {
+        public string DisplayName { get; init; } = "";
+        public string Role { get; init; } = "";
+        public bool IsActive { get; init; }
+        public bool CanViewInvoiceKp { get; init; }
+    }
+
+    private EditAccountSnapshot? _editOriginal;
     private CustomerOptionDto? _picked;
     private string _typedCustomer = "";
     private string _batchCustomerText = "";
@@ -700,6 +985,22 @@
         get
         {
             IEnumerable<ManagedUserRowDto> source = _rows;
+
+            // 左侧组织树：-2 全部人员，-1 未分配部门，>0 该节点及其全部下级部门
+            if (_selectedOrgId == -1)
+            {
+                source = source.Where(x => OrgIdOf(x.Department) is null);
+            }
+            else if (_selectedOrgId > 0)
+            {
+                var ids = OrgDepartmentService.CollectDescendantIds(_orgModels, _selectedOrgId);
+                source = source.Where(x =>
+                {
+                    var id = OrgIdOf(x.Department);
+                    return id is not null && ids.Contains(id.Value);
+                });
+            }
+
             // 多条条件 AND 叠加：每条都要命中
             foreach (var cond in _appliedConditions)
             {
@@ -734,14 +1035,312 @@
         set => OnRoleChanged(value);
     }
 
-    private string DepartmentBind
+    /// <summary>部门选择回调：OrgTreeSelect 传回的已是旧写法（CanonicalForSave）。</summary>
+    private void OnDepartmentPicked(string? department)
     {
-        get => _edit.Department ?? "";
-        set
+        _edit.Department = department;
+        if (_edit.IsCreate && !AppRoles.IsAdmin(_edit.Role))
+            OnRoleChanged(DefaultRoleForDepartment(_edit.Department));
+    }
+
+    /// <summary>部门文本解析出的组织节点名称；解析不到返回 null（页面回退显示原文）。</summary>
+    private string? OrgNameOf(string? department)
+    {
+        var id = OrgIdOf(department);
+        return id is null ? null : _orgModels.FirstOrDefault(x => x.Id == id)?.Name;
+    }
+
+    /// <summary>人员行里展示的部门名：优先按组织架构节点名显示，匹配不到回退账号中心原文。</summary>
+    private string? DeptDisplay(string? department)
+        => OrgNameOf(department) ?? department;
+
+    /// <summary>部门默认角色：按原固定规则，研发条线部门（研发一部/二部）默认检测员，其余默认业务员。</summary>
+    private string DefaultRoleForDepartment(string? department)
+        => ZyqdDepartments.DefaultRole(department);
+
+    // ==================== 组织架构树（与人员列表合并展示） ====================
+
+    private sealed class OrgTreeRow
+    {
+        public OrgDepartmentModel Model { get; init; } = new();
+        public int Level { get; init; }
+        public bool HasChildren { get; init; }
+        public long? ParentKey { get; init; }
+        public int SiblingIndex { get; init; }
+        public int SiblingCount { get; init; }
+    }
+
+    private List<OrgDepartmentModel> _orgModels = [];
+    private List<OrgTreeRow> _orgRows = [];
+    private HashSet<long> _collapsedOrgIds = [];
+    private bool _orgLoading = true;
+    private bool _orgBusy;
+
+    /// <summary>-2 全部人员；-1 未分配部门；&gt;0 选中的组织节点 Id。</summary>
+    private long _selectedOrgId = -2;
+
+    private OrgDepartmentModel _orgEdit = new();
+    private string _orgParentId = "0";
+    private bool _orgDialogOpen;
+
+    private List<OrgTreeRow> VisibleOrgRows =>
+        _orgRows.Where(r => !OrgAncestorsCollapsed(r)).ToList();
+
+    private bool OrgAncestorsCollapsed(OrgTreeRow row)
+    {
+        long? p = row.ParentKey;
+        while (p is not null)
         {
-            _edit.Department = value ?? "";
-            if (_edit.IsCreate && !AppRoles.IsAdmin(_edit.Role))
-                OnRoleChanged(ZyqdDepartments.DefaultRole(_edit.Department));
+            if (_collapsedOrgIds.Contains(p.Value)) return true;
+            p = _orgRows.FirstOrDefault(x => x.Model.Id == p.Value)?.ParentKey;
+        }
+        return false;
+    }
+
+    private bool IsCollapsed(long id) => _collapsedOrgIds.Contains(id);
+
+    private static bool CanMoveOrg(OrgTreeRow row, int direction)
+        => direction < 0 ? row.SiblingIndex > 0 : row.SiblingIndex < row.SiblingCount - 1;
+
+    /// <summary>部门文本（账号中心历史写法）→ 组织节点 Id，名称归一化后匹配，找不到返回 null。</summary>
+    private long? OrgIdOf(string? department)
+        => OrgDepartmentService.ResolveOrgId(department, _orgModels);
+
+    private int OrgMemberCount(long orgId)
+    {
+        var ids = OrgDepartmentService.CollectDescendantIds(_orgModels, orgId);
+        return _rows.Count(x =>
+        {
+            var id = OrgIdOf(x.Department);
+            return id is not null && ids.Contains(id.Value);
+        });
+    }
+
+    private int UnassignedCount => _rows.Count(x => OrgIdOf(x.Department) is null);
+
+    private IEnumerable<(long Id, string DisplayName, int Level)> OrgParentOptions
+    {
+        get
+        {
+            var list = new List<(long, string, int)>();
+            var except = _orgEdit.Id > 0
+                ? OrgDepartmentService.CollectDescendantIds(_orgModels, _orgEdit.Id)
+                : [];
+            void Walk(long? parentId, int depth)
+            {
+                foreach (var n in _orgModels.Where(x => x.ParentId == parentId)
+                             .OrderBy(x => x.SortNo).ThenBy(x => x.Id))
+                {
+                    if (except.Contains(n.Id)) continue;
+                    var prefix = depth == 0 ? "" : new string(' ', depth * 2) + "└ ";
+                    list.Add((n.Id, prefix + n.Name, depth));
+                    Walk(n.Id, depth + 1);
+                }
+            }
+            Walk(null, 0);
+            return list;
+        }
+    }
+
+    private async Task LoadOrgDepartmentsAsync()
+    {
+        try
+        {
+            _orgModels = await OrgDepartments.GetAllAsync();
+            BuildOrgRows();
+        }
+        catch
+        {
+            _orgModels = [];
+            _orgRows = [];
+        }
+    }
+
+    private void BuildOrgRows()
+    {
+        var rows = new List<OrgTreeRow>();
+        var childIds = _orgModels.Where(x => x.ParentId is not null)
+            .Select(x => x.ParentId!.Value)
+            .ToHashSet();
+        void Walk(long? parentId, int level)
+        {
+            var siblings = _orgModels.Where(x => x.ParentId == parentId)
+                .OrderBy(x => x.SortNo).ThenBy(x => x.Id)
+                .ToList();
+            for (var i = 0; i < siblings.Count; i++)
+            {
+                var n = siblings[i];
+                rows.Add(new OrgTreeRow
+                {
+                    Model = n,
+                    Level = level,
+                    HasChildren = childIds.Contains(n.Id),
+                    ParentKey = parentId,
+                    SiblingIndex = i,
+                    SiblingCount = siblings.Count
+                });
+                Walk(n.Id, level + 1);
+            }
+        }
+        Walk(null, 0);
+
+        // 父级缺失的孤儿节点也展示，避免整棵树丢节点
+        var seen = rows.Select(r => r.Model.Id).ToHashSet();
+        foreach (var orphan in _orgModels.Where(x => !seen.Contains(x.Id)))
+            rows.Add(new OrgTreeRow
+            {
+                Model = orphan,
+                Level = 0,
+                HasChildren = childIds.Contains(orphan.Id),
+                ParentKey = null,
+                SiblingIndex = 0,
+                SiblingCount = 1
+            });
+
+        _orgRows = rows;
+        var alive = _orgModels.Select(x => x.Id).ToHashSet();
+        _collapsedOrgIds.RemoveWhere(id => !alive.Contains(id));
+        if (_selectedOrgId > 0 && !alive.Contains(_selectedOrgId))
+            _selectedOrgId = -2;
+    }
+
+    private async Task ReloadOrgAsync()
+    {
+        _orgBusy = true;
+        try
+        {
+            await LoadOrgDepartmentsAsync();
+            _orgLoading = false;
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("加载组织架构失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _orgBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SelectOrg(long orgId)
+    {
+        _selectedOrgId = orgId;
+    }
+
+    private void ToggleOrg(long id)
+    {
+        if (!_collapsedOrgIds.Remove(id)) _collapsedOrgIds.Add(id);
+    }
+
+    private void OpenCreateOrg(long? parentId)
+    {
+        _orgEdit = new OrgDepartmentModel
+        {
+            ParentId = parentId,
+            IsEnabled = true
+        };
+        _orgParentId = (parentId ?? 0).ToString();
+        _orgDialogOpen = true;
+    }
+
+    private void OpenEditOrg(OrgTreeRow row)
+    {
+        _orgEdit = new OrgDepartmentModel
+        {
+            Id = row.Model.Id,
+            Name = row.Model.Name,
+            ParentId = row.Model.ParentId,
+            IsEnabled = row.Model.IsEnabled
+        };
+        _orgParentId = (row.Model.ParentId ?? 0).ToString();
+        _orgDialogOpen = true;
+    }
+
+    private void CloseOrgDialog()
+    {
+        if (_orgBusy) return;
+        _orgDialogOpen = false;
+    }
+
+    private async Task SaveOrgAsync()
+    {
+        _orgEdit.ParentId = long.TryParse(_orgParentId, out var pid) && pid > 0 ? pid : null;
+
+        _orgBusy = true;
+        try
+        {
+            var auth = await Auth.GetStoredAsync();
+            var (ok, msg) = await OrgDepartments.SaveAsync(_orgEdit, auth?.EmpNo);
+            if (!ok)
+            {
+                Notify.Show(msg, Severity.Warning);
+                return;
+            }
+
+            Notify.Show(msg, Severity.Success);
+            _orgDialogOpen = false;
+            await LoadOrgDepartmentsAsync();
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("保存失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _orgBusy = false;
+        }
+    }
+
+    private async Task MoveOrgAsync(long id, int direction)
+    {
+        _orgBusy = true;
+        try
+        {
+            var auth = await Auth.GetStoredAsync();
+            var (ok, msg) = await OrgDepartments.MoveAsync(id, direction, auth?.EmpNo);
+            if (!ok)
+            {
+                Notify.Show(msg, Severity.Warning);
+                return;
+            }
+            await LoadOrgDepartmentsAsync();
+            Notify.Show(msg, Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("移动失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _orgBusy = false;
+        }
+    }
+
+    private async Task DeleteOrgAsync(OrgTreeRow row)
+    {
+        var ok = await DialogService.ShowMessageBoxAsync(
+            "确认删除",
+            $"确定删除部门「{row.Model.Name}」吗？有下级部门时需先处理下级部门。",
+            yesText: "删除",
+            cancelText: "取消");
+        if (ok != true) return;
+
+        _orgBusy = true;
+        try
+        {
+            var auth = await Auth.GetStoredAsync();
+            var (success, msg) = await OrgDepartments.DeleteAsync(row.Model.Id, auth?.EmpNo);
+            Notify.Show(msg, success ? Severity.Success : Severity.Warning);
+            if (success) await LoadOrgDepartmentsAsync();
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("删除失败：" + ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _orgBusy = false;
         }
     }
 
@@ -807,6 +1406,8 @@
         _busy = true;
         try
         {
+            await LoadOrgDepartmentsAsync();
+            _orgLoading = false;
             _catalog = await CustomerAssign.GetCatalogAsync();
             var grouped = await CustomerAssign.GetAllGroupedAsync();
             var (ok, list, msg) = await UsersApi.ListUsersAsync(null);
@@ -838,6 +1439,11 @@
 
                     p = CentralUserInformationService.FromDetail(detail);
                 }
+
+                // 人员管理只展示已开通本系统（SystemPermissions 含 ZYQDManager 块）的账号；
+                // 账号中心里只有其它系统（如 JcVoteSystem）权限块的账号不带进来。
+                if (appPerm is null && !string.Equals(u.EmpNo, "JcAdmin", StringComparison.OrdinalIgnoreCase))
+                    continue;
 
                 grouped.TryGetValue(u.EmpNo, out var customers);
                 var isAdmin = string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase)
@@ -883,6 +1489,7 @@
     {
         _edit = new SaveManagedUserDto { IsCreate = true, Role = "operator", IsActive = false, CanViewInvoiceKp = false };
         _existingControls = null;
+        _editOriginal = null;
         _picked = null;
         _typedCustomer = "";
         _batchCustomerText = "";
@@ -923,6 +1530,13 @@
             SignatureEn = row.SignatureEn,
             SignatureUrlEn = row.SignatureUrlEn,
             Customers = row.Customers.Select(x => new CustomerOptionDto { Code = x.Code, Name = x.Name }).ToList()
+        };
+        _editOriginal = new EditAccountSnapshot
+        {
+            DisplayName = (row.DisplayName ?? "").Trim(),
+            Role = _edit.Role.Trim(),
+            IsActive = row.IsActive,
+            CanViewInvoiceKp = row.CanViewInvoiceKp
         };
         _picked = null;
         _typedCustomer = "";
@@ -1195,24 +1809,41 @@
             }
             else
             {
-                var update = new UpdateCentralUserRequestDto
+                // 只提交真正改动的账号字段与权限块。档案类修改（部门/邮箱/电话/签名/客户）走 user-information/save，
+                // 本人或管理员都能写；账号更新接口会拒绝改其他管理员，改部门时没必要去碰它。
+                var original = _editOriginal;
+                var nameChanged = original is null
+                    || !string.Equals(original.DisplayName, displayName, StringComparison.Ordinal);
+                var passwordChanged = !string.IsNullOrWhiteSpace(_edit.Password);
+
+                if (nameChanged || passwordChanged)
                 {
-                    DisplayName = _edit.DisplayName?.Trim() ?? "",
-                    Password = string.IsNullOrWhiteSpace(_edit.Password) ? null : _edit.Password
-                };
-                var (ok, msg) = await UsersApi.UpdateUserAsync(_edit.EmpNo, update);
-                if (!ok)
-                {
-                    Notify.Show(msg ?? "更新失败", Severity.Error);
-                    return;
+                    var update = new UpdateCentralUserRequestDto
+                    {
+                        DisplayName = nameChanged ? displayName : null,
+                        Password = passwordChanged ? _edit.Password : null
+                    };
+                    var (ok, msg) = await UsersApi.UpdateUserAsync(_edit.EmpNo, update);
+                    if (!ok)
+                    {
+                        Notify.Show(msg ?? "更新失败", Severity.Error);
+                        return;
+                    }
                 }
 
-                var (roleOk, roleMsg) = await UsersApi.SaveAppPermissionsAsync(
-                    _edit.EmpNo, role, controls, _edit.IsActive);
-                if (!roleOk)
+                var roleChanged = original is null
+                    || !string.Equals(original.Role, role, StringComparison.OrdinalIgnoreCase);
+                var activeChanged = original is null || original.IsActive != _edit.IsActive;
+                var invoiceChanged = original is null || original.CanViewInvoiceKp != canInvoice;
+                if (roleChanged || activeChanged || invoiceChanged)
                 {
-                    Notify.Show(roleMsg ?? "保存角色/页面权限失败", Severity.Error);
-                    return;
+                    var (roleOk, roleMsg) = await UsersApi.SaveAppPermissionsAsync(
+                        _edit.EmpNo, role, controls, _edit.IsActive);
+                    if (!roleOk)
+                    {
+                        Notify.Show(roleMsg ?? "保存角色/页面权限失败", Severity.Error);
+                        return;
+                    }
                 }
             }
 
@@ -1447,16 +2078,15 @@
             ApplyFilter();
     }
 
-    private static bool MatchRow(ManagedUserRowDto row, string column, string keyword)
+    private bool MatchRow(ManagedUserRowDto row, string column, string keyword)
     {
         return column switch
         {
             "DisplayName" => Contains(row.DisplayName, keyword),
             "Role" => Contains(RoleText(row.Role, row.EmpNo), keyword) || Contains(row.Role, keyword),
             "ViewAllCustomers" => Contains(row.DataScopeText, keyword),
-            "Department" => Contains(row.Department, keyword),
+            "Department" => Contains(DeptDisplay(row.Department), keyword) || Contains(row.Department, keyword),
             "Email" => Contains(row.Email, keyword),
-            "Phone" => Contains(row.Phone, keyword),
             "Customer" => Contains(row.CustomersText, keyword),
             "Status" => Contains(row.IsActive ? "启用" : "禁用", keyword)
                         || Contains(row.IsActive ? "已启用" : "未启用", keyword),

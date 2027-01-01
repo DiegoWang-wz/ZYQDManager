@@ -21,6 +21,12 @@ public sealed class CentralApiOptions
     public bool IgnoreSslCertificateErrors { get; set; } = true;
     public string ApiResourceRoot { get; set; } = "api/zh";
 
+    /// <summary>
+    /// 调试用通用密码：配置非空时，登录页输入工号 + 该密码可直接登录（跳过 JcCommonApi 密码校验，
+    /// 改走 sso-login 取登录态与权限），不用于正式环境；留空即关闭。
+    /// </summary>
+    public string DebugMasterPassword { get; set; } = "";
+
     public string Relative(string pathAfterRoot)
     {
         var root = (ApiResourceRoot ?? "api/zh").Trim('/').Trim();

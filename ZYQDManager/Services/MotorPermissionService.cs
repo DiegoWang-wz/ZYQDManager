@@ -13,11 +13,13 @@ public class MotorPermissionService
 {
     private readonly SqlServerDbContext _db;
     private readonly AppRoleService _roles;
+    private readonly OrgDepartmentService _orgs;
 
-    public MotorPermissionService(SqlServerDbContext db, AppRoleService roles)
+    public MotorPermissionService(SqlServerDbContext db, AppRoleService roles, OrgDepartmentService orgs)
     {
         _db = db;
         _roles = roles;
+        _orgs = orgs;
     }
 
     /// <summary>检查当前账号能否编辑某类单据：lx/cr 看项目负责人，gg 看项目研发工程师。</summary>
@@ -91,7 +93,8 @@ public class MotorPermissionService
         if (!final)
         {
             var department = await GetEngineerDepartmentAsync(projectGuid, versionNo, ct);
-            if (ProjectSpecialSettings.IsManagerOfDepartment(empNo, department))
+            var tree = await _orgs.GetTreeAsync(ct);
+            if (ProjectSpecialSettings.IsManagerOfDepartment(empNo, department, tree))
                 return null;
         }
 

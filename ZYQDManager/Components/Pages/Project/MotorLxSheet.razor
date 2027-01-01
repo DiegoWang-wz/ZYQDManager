@@ -596,6 +596,9 @@
     /// </summary>
     [Parameter] public bool AutoSubmit { get; set; }
 
+    /// <summary>复制来源立项单的 DocGuid：打开新建页时把源立项单业务内容预填到内存草稿，不写库。</summary>
+    [Parameter] public string? CopyFrom { get; set; }
+
     private bool _autoSubmitDone;
 
     private MotorLxModel _m = new();
@@ -875,6 +878,33 @@
         _vDocs = new();
         _versions = [];
         _currentVersionNo = null;
+
+        var copyFrom = (CopyFrom ?? "").Trim();
+        if (copyFrom.Length == 0) return;
+
+        try
+        {
+            var (ok, msg, template) = await LxDb.LoadCopyTemplateAsync(copyFrom, auth?.EmpNo);
+            if (!ok || template is null)
+            {
+                Notify.Show(msg ?? "复制源立项单不存在或已删除", Severity.Warning);
+                return;
+            }
+
+            _m = template;
+            _m.VersionNo = MotorLxService.FirstVersionNo;
+            _m.IsDraft = true;
+            _m.Status = MotorFlow.LxDraft;
+            _m.DemandPerson = string.IsNullOrWhiteSpace(_m.DemandPerson) ? auth?.EmpNo : _m.DemandPerson;
+            _timeToRequest = _m.TimeToRequest?.Date;
+            _requiredCompletion = _m.RequiredCompletionTime?.Date;
+            _prototypeProvided = _m.PrototypeProvidedTime?.Date;
+            _prototypeConfirm = _m.ExpectedPrototypeConfirmTime?.Date;
+        }
+        catch (Exception ex)
+        {
+            Notify.Show("读取复制内容失败：" + ex.Message, Severity.Warning);
+        }
     }
 
     private async Task LoadAsync(string docGuid)

@@ -168,6 +168,7 @@ public static class CustomsAndPackingCalc
             nameplate_type2 = src.nameplate_type2,
             Customer_destination_country = src.Customer_destination_country,
             Domestic = src.Domestic,
+            Remark = src.Remark,
         };
         RecalcLine(clone);
         return clone;

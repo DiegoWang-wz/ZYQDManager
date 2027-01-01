@@ -44,10 +44,12 @@
                             <MudMenuItem OnClick="@(() => GoTo("/contract?type=" + Uri.EscapeDataString("客户PI")))">客户PI列表</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract?type=" + Uri.EscapeDataString("客户CI")))">客户CI列表</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract?type=" + Uri.EscapeDataString("报关PI")))">报关PI列表</MudMenuItem>
-                            <MudMenuItem OnClick="@(() => GoTo("/contract-pk"))">装箱单列表</MudMenuItem>
+                            <MudMenuItem OnClick="@(() => GoTo("/contract-pk"))">外销装箱单列表</MudMenuItem>
+                            <MudDivider Class="my-1"/>
                             <MudMenuItem Href="/contract-nx/new" Target="_blank">新增内销合同</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract-nx"))">内销合同列表</MudMenuItem>
                             <MudMenuItem OnClick="@(() => GoTo("/contract-nx-pk"))">内销装箱单列表</MudMenuItem>
+                            <MudDivider Class="my-1"/>
                             <MudMenuItem OnClick="@(() => GoTo("/contract-base"))">合同基础数据</MudMenuItem>
                         </ChildContent>
                     </MudMenu>
@@ -103,7 +105,7 @@
                     <MudMenuItem Label="个人信息" Icon="@Icons.Material.Filled.Person" Href="/Profile" Target="_blank"/>
                     @if (_canSeeBusinessModules)
                     {
-                        <MudMenuItem Label="客户付款方式" Icon="@Icons.Material.Filled.Payments" Href="/client-payment" Target="_blank"/>
+                        <MudMenuItem Label="外销客户付款方式" Icon="@Icons.Material.Filled.Payments" Href="/client-payment" Target="_blank"/>
                         <MudMenuItem Label="客户从属关系" Icon="@Icons.Material.Filled.Group" Href="/client-alias" Target="_blank"/>
                     }
                     @if (_canManageUsers)
@@ -498,7 +500,7 @@
                 return path is "contract-nx-pk" ? "内销装箱单列表" : "内销装箱单编辑";
             if (Starts(path, "contract-nx"))
                 return path is "contract-nx" ? "内销合同列表" : "内销合同编辑";
-            if (Starts(path, "contract-pk")) return path is "contract-pk" ? "装箱单列表" : "装箱单编辑";
+            if (Starts(path, "contract-pk")) return path is "contract-pk" ? "外销装箱单列表" : "装箱单编辑";
             if (Starts(path, "contract-ci"))
             {
                 if (path is "contract-ci") return "客户CI列表";
@@ -516,7 +518,7 @@
                     {
                         "客户CI" => "客户CI列表",
                         "报关PI" => "报关PI列表",
-                        "装箱单" => "装箱单列表",
+                        "装箱单" => "外销装箱单列表",
                         _ => "客户PI列表",
                     };
                 }
@@ -538,7 +540,8 @@
             if (Starts(path, "project/remote")) return "遥控器立项单";
             if (Starts(path, "project/")) return "立项单";
             if (Starts(path, "personnel") || Starts(path, "UserManagement")) return "人员管理";
-            if (Starts(path, "client-payment")) return "客户付款方式";
+            if (Starts(path, "organization") || Starts(path, "org")) return "组织架构";
+            if (Starts(path, "client-payment")) return "外销客户付款方式";
             if (Starts(path, "client-alias")) return "客户从属关系";
             if (Starts(path, "Profile")) return "个人信息";
             if (Starts(path, "tools/decrypt")) return "文件解密";

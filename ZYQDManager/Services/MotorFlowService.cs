@@ -20,19 +20,22 @@ public class MotorFlowService
     private readonly MotorPermissionService _perm;
     private readonly RdEngineerDirectoryService _directory;
     private readonly ProjectTodoNotifyService _notify;
+    private readonly OrgDepartmentService _orgs;
 
     public MotorFlowService(
         SqlServerDbContext db,
         AppRoleService roles,
         MotorPermissionService perm,
         RdEngineerDirectoryService directory,
-        ProjectTodoNotifyService notify)
+        ProjectTodoNotifyService notify,
+        OrgDepartmentService orgs)
     {
         _db = db;
         _roles = roles;
         _perm = perm;
         _directory = directory;
         _notify = notify;
+        _orgs = orgs;
     }
 
     // ==================== 立项单 ====================
@@ -311,7 +314,9 @@ public class MotorFlowService
             .FirstOrDefaultAsync(ct);
         if (string.IsNullOrWhiteSpace(department)) return [];
 
-        var managers = ProjectSpecialSettings.ManagersOfDepartment(department).ToList();
+        // 按组织树匹配：工程师可能挂在研发一部/二部的下级科室（电子科/机械科）上
+        var tree = await _orgs.GetTreeAsync();
+        var managers = ProjectSpecialSettings.ManagersOfDepartment(department, tree).ToList();
         if (managers.Count == 0) return [];
 
         var names = await _db.Employees.AsNoTracking()

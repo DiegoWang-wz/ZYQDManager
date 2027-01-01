@@ -17,7 +17,7 @@ public static class DbSchema
                         EmpNo NVARCHAR(20) NOT NULL,
                         CustomerCode NVARCHAR(50) NOT NULL,
                         CustomerName NVARCHAR(200) NULL,
-                        CreateTime DATETIME2 NOT NULL CONSTRAINT DF_ZYQD_UserCustomerAssign_CreateTime DEFAULT SYSUTCDATETIME(),
+                        CreateTime DATETIME2 NOT NULL CONSTRAINT DF_ZYQD_UserCustomerAssign_CreateTime DEFAULT SYSDATETIME(),
                         CONSTRAINT UQ_ZYQD_UserCustomerAssign UNIQUE (EmpNo, CustomerCode)
                     );
                     CREATE INDEX IX_ZYQD_UserCustomerAssign_EmpNo ON dbo.ZYQD_UserCustomerAssign(EmpNo);
@@ -42,7 +42,7 @@ public static class DbSchema
                         Department NVARCHAR(100) NULL,
                         Position NVARCHAR(50) NULL,
                         IsActive BIT NOT NULL CONSTRAINT DF_T_ZYQD_Employee_IsActive DEFAULT 1,
-                        LastSyncTime DATETIME2 NOT NULL CONSTRAINT DF_T_ZYQD_Employee_LastSyncTime DEFAULT SYSUTCDATETIME(),
+                        LastSyncTime DATETIME2 NOT NULL CONSTRAINT DF_T_ZYQD_Employee_LastSyncTime DEFAULT SYSDATETIME(),
                         CONSTRAINT PK_T_ZYQD_Employee PRIMARY KEY CLUSTERED (EmpNo)
                     );
                     CREATE INDEX IX_T_ZYQD_Employee_Name ON dbo.T_ZYQD_Employee(EmpName);
@@ -53,6 +53,70 @@ public static class DbSchema
         catch (Exception ex)
         {
             logger.LogError(ex, "Ensure T_ZYQD_Employee failed");
+        }
+
+        // 组织架构：维护部门/子部门树，T_ZYQD_Employee.Department 仍保存部门名称与之对齐
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                IF OBJECT_ID(N'dbo.T_ZYQD_Org', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.T_ZYQD_Org (
+                        Id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        Name NVARCHAR(100) NOT NULL,
+                        ParentId BIGINT NULL,
+                        SortNo INT NOT NULL CONSTRAINT DF_T_ZYQD_Org_SortNo DEFAULT 0,
+                        IsEnabled BIT NOT NULL CONSTRAINT DF_T_ZYQD_Org_IsEnabled DEFAULT 1,
+                        DeleteFlag NVARCHAR(1) NULL,
+                        CreateTime DATETIME2 NOT NULL CONSTRAINT DF_T_ZYQD_Org_CreateTime DEFAULT SYSDATETIME(),
+                        UpdateTime DATETIME2 NULL,
+                        UpdateEmpNo NVARCHAR(20) NULL
+                    );
+                    CREATE INDEX IX_T_ZYQD_Org_ParentId ON dbo.T_ZYQD_Org(ParentId);
+                    CREATE UNIQUE INDEX UX_T_ZYQD_Org_Name_Parent ON dbo.T_ZYQD_Org(Name, ParentId) WHERE DeleteFlag IS NULL;
+                END
+
+                IF COL_LENGTH(N'dbo.T_ZYQD_Org', N'IsRd') IS NOT NULL
+                BEGIN
+                    IF OBJECT_ID(N'dbo.DF_T_ZYQD_Org_IsRd', N'D') IS NOT NULL
+                        ALTER TABLE dbo.T_ZYQD_Org DROP CONSTRAINT DF_T_ZYQD_Org_IsRd;
+                    ALTER TABLE dbo.T_ZYQD_Org DROP COLUMN IsRd;
+                END
+                IF COL_LENGTH(N'dbo.T_ZYQD_Org', N'Remark') IS NOT NULL
+                    ALTER TABLE dbo.T_ZYQD_Org DROP COLUMN Remark;
+                """, ct);
+
+            // SortNo 单独分批：仅在旧表缺列时补列并按 Id 回填一次初始排序号，
+            // 已有该列时不再重排，避免启动时覆盖页面上手工调整的顺序。
+            await db.Database.ExecuteSqlRawAsync("""
+                IF COL_LENGTH(N'dbo.T_ZYQD_Org', N'SortNo') IS NULL
+                BEGIN
+                    ALTER TABLE dbo.T_ZYQD_Org ADD SortNo INT NOT NULL CONSTRAINT DF_T_ZYQD_Org_SortNo DEFAULT 0;
+                    ;WITH Ordered AS (
+                        SELECT Id, ROW_NUMBER() OVER (PARTITION BY ParentId ORDER BY Id) AS rn
+                        FROM dbo.T_ZYQD_Org
+                        WHERE DeleteFlag IS NULL
+                    )
+                    UPDATE o SET o.SortNo = d.rn - 1
+                    FROM dbo.T_ZYQD_Org o
+                    JOIN Ordered d ON d.Id = o.Id;
+                END
+                """, ct);
+
+            // 人员快照挂到组织节点：T_ZYQD_Employee.OrgId -> T_ZYQD_Org.Id。
+            // 名称按归一化匹配（去「遮阳/遮阳驱动」前缀），由 UserDirectoryService 回填。
+            await db.Database.ExecuteSqlRawAsync("""
+                IF COL_LENGTH(N'dbo.T_ZYQD_Employee', N'OrgId') IS NULL
+                    ALTER TABLE dbo.T_ZYQD_Employee ADD OrgId BIGINT NULL;
+                IF NOT EXISTS (SELECT 1 FROM sys.indexes
+                               WHERE name = N'IX_T_ZYQD_Employee_OrgId'
+                                 AND object_id = OBJECT_ID(N'dbo.T_ZYQD_Employee'))
+                    CREATE INDEX IX_T_ZYQD_Employee_OrgId ON dbo.T_ZYQD_Employee(OrgId);
+                """, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Ensure T_ZYQD_Org failed");
         }
 
         try
@@ -566,7 +630,7 @@ public static class DbSchema
                    N'Timed remote control precision test while walking',
                    N'1. 以北京时间为基准，设置遥控器时间；' + NCHAR(10) + N'2.1h 后校对，时间差≤±1s；',
                    N'1. Set the remote control time based on Beijing time;' + NCHAR(10) + N'2.1 hours, the time difference is ≤±1s.',
-                   N'0', 1, SYSUTCDATETIME()
+                   N'0', 1, SYSDATETIME()
             FROM (VALUES
                 (N'remote_new', N'充电款单向遥控器'),
                 (N'remote_new', N'充电款双向遥控器'),

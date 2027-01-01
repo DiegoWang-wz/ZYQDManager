@@ -91,6 +91,8 @@ public sealed class CustomsAndPackingLineDto
     public string? Customer_destination_country { get; set; }
     /// <summary>内销装箱单标识：true 时来自内销合同并按内销口径取合同基础数据。</summary>
     public bool Domestic { get; set; }
+    /// <summary>备注：内销装箱单导出模板「备注」列，取合同基础数据的 Notes。</summary>
+    public string? Remark { get; set; }
 }
 
 public static class CustomsAndPackingFilterFields

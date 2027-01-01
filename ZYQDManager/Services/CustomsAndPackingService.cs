@@ -427,6 +427,7 @@ public class CustomsAndPackingService
                 var7 = "原始行",
                 packing_unit = "箱",
                 sample_type = "",
+                Remark = item.Remark,
                 deleteSigh = "N"
             };
 
@@ -558,6 +559,7 @@ public class CustomsAndPackingService
                 Box_label_url2 = line.Box_label_url2,
                 nameplate_url = line.nameplate_url,
                 nameplate_url2 = line.nameplate_url2,
+                Remark = line.Remark,
                 CreatePerson = createPerson,
                 CreateTime = createTime,
                 UpdatePerson = empNo,
@@ -664,6 +666,7 @@ public class CustomsAndPackingService
             nameplate_url2 = x.nameplate_url2,
             Customer_destination_country = x.Customer_destination_country,
             Domestic = IsDomestic(x),
+            Remark = x.Remark,
         };
 
     /// <summary>

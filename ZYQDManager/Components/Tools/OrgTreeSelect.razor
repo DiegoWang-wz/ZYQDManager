@@ -1,0 +1,447 @@
+@using ZYQDManager.DataModels
+@inject OrgDepartmentService OrgSvc
+
+@* 可折叠的树形部门选择器：点击节点名称即选中，左侧箭头单独折叠/展开下级。
+   弹层用 position:fixed，按输入框实际位置对齐，避免在抽屉/弹窗内部被裁切。 *@
+<div class="org-ts @(Disabled ? "is-disabled" : "")" @ref="_wrap" @onclick="OnTriggerClickAsync">
+    <MudTextField T="string"
+                  Value="@Current"
+                  Label="@Label"
+                  Variant="@Variant"
+                  Margin="@Margin"
+                  Disabled="@Disabled"
+                  Required="@Required"
+                  ReadOnly="true"
+                  Adornment="Adornment.End"
+                  AdornmentIcon="@(_open ? Icons.Material.Filled.ArrowDropUp : Icons.Material.Filled.ArrowDropDown)"
+                  Class="org-ts-input" />
+    @if (Clearable && !Disabled && !string.IsNullOrEmpty(Current))
+    {
+        <button type="button" class="org-ts-clear" title="清空"
+                @onclick="ClearAsync" @onclick:stopPropagation="true">
+            <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small"/>
+        </button>
+    }
+
+    @if (_open)
+    {
+        <div class="org-ts-backdrop" @onclick="CloseAsync" @onclick:stopPropagation="true"></div>
+        <div class="org-ts-panel" style="@PanelStyle">
+            @if (!VisibleRows.Any())
+            {
+                <div class="org-ts-empty">暂无部门</div>
+            }
+            else
+            {
+                @foreach (var row in VisibleRows)
+                {
+                    var item = row;
+                    <div class="org-ts-row @(IsSelected(item) ? "is-selected" : "")"
+                         style="padding-left:@(8 + item.Level * 18)px"
+                         @onclick="() => PickAsync(item)" @onclick:stopPropagation="true">
+                        @if (item.HasChildren)
+                        {
+                            <button type="button" class="org-ts-toggle"
+                                    title="@(IsCollapsed(item) ? "展开" : "折叠")"
+                                    @onclick="() => Toggle(item)" @onclick:stopPropagation="true">
+                                <MudIcon Icon="@(IsCollapsed(item) ? Icons.Material.Filled.ChevronRight : Icons.Material.Filled.ExpandMore)"
+                                         Size="Size.Small"/>
+                            </button>
+                        }
+                        else
+                        {
+                            <span class="org-ts-toggle-empty"></span>
+                        }
+                        <span class="org-ts-label">@item.Name</span>
+                    </div>
+                }
+            }
+        </div>
+    }
+</div>
+
+<style>
+    .org-ts {
+        position: relative;
+        display: block;
+        width: 100%;
+    }
+
+    .org-ts.is-disabled {
+        opacity: .6;
+        pointer-events: none;
+    }
+
+    .org-ts .org-ts-input {
+        cursor: pointer;
+    }
+
+    .org-ts .org-ts-input input {
+        cursor: pointer;
+        text-overflow: ellipsis;
+    }
+
+    .org-ts-clear {
+        position: absolute;
+        right: 36px;
+        top: 50%;
+        transform: translateY(-50%);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--mud-palette-text-secondary, #757575);
+        cursor: pointer;
+        z-index: 2;
+    }
+    .org-ts-clear:hover { background: var(--mud-palette-action-default-hover, #f5f5f5); }
+
+    .org-ts-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1299;
+    }
+
+    .org-ts-panel {
+        position: fixed;
+        z-index: 1300;
+        overflow: auto;
+        background: var(--mud-palette-surface, #fff);
+        color: var(--mud-palette-text-primary, #212121);
+        border: 1px solid var(--mud-palette-lines-default, #e0e0e0);
+        border-radius: 6px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, .18);
+        padding: 4px 0;
+        box-sizing: border-box;
+    }
+
+    .org-ts-empty {
+        padding: 10px 12px;
+        color: var(--mud-palette-text-secondary, #757575);
+        font-size: 13px;
+    }
+
+    .org-ts-row {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        min-height: 32px;
+        padding-right: 10px;
+        font-size: 13px;
+        line-height: 1.4;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .org-ts-row:hover { background: var(--mud-palette-action-default-hover, #f5f5f5); }
+    .org-ts-row.is-selected {
+        color: var(--mud-palette-primary, #594ae2);
+        font-weight: 600;
+        background: rgba(25, 118, 210, .10);
+    }
+
+    .org-ts-toggle {
+        flex: 0 0 24px;
+        width: 24px;
+        height: 24px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--mud-palette-text-secondary, #757575);
+        cursor: pointer;
+    }
+    .org-ts-toggle:hover { background: var(--mud-palette-action-default-hover, #eceff1); }
+
+    .org-ts-toggle-empty {
+        flex: 0 0 24px;
+        width: 24px;
+        height: 24px;
+    }
+
+    .org-ts-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+</style>
+
+@code {
+    private sealed class OrgNode
+    {
+        public long? Id { get; init; }
+        public string Name { get; init; } = "";
+        public long? ParentId { get; init; }
+        public int Level { get; init; }
+        public bool HasChildren { get; init; }
+    }
+
+    private sealed class AnchorRect
+    {
+        public double Left { get; set; }
+        public double Top { get; set; }
+        public double Bottom { get; set; }
+        public double Width { get; set; }
+        public double ViewportHeight { get; set; }
+    }
+
+    private List<OrgDepartmentModel> _nodes = [];
+    private List<OrgNode>? _rows;
+    private readonly HashSet<long> _collapsed = [];
+    private bool _open;
+    private ElementReference _wrap;
+    private string _panelStyle = "";
+
+    /// <summary>父级传入的已加载组织表；为空时组件自己按需加载。</summary>
+    [Parameter] public IReadOnlyList<OrgDepartmentModel>? Nodes { get; set; }
+
+    /// <summary>部门文本（兼容旧写法「遮阳研发一部」与组织节点名「遮阳驱动研发一部」）。</summary>
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    [Parameter] public string Label { get; set; } = "部门";
+
+    [Parameter] public Variant Variant { get; set; } = Variant.Outlined;
+
+    [Parameter] public Margin Margin { get; set; } = Margin.Dense;
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public bool Required { get; set; }
+
+    [Parameter] public bool Clearable { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Nodes is not null)
+        {
+            _nodes = Nodes.ToList();
+            return;
+        }
+
+        try
+        {
+            _nodes = await OrgSvc.GetAllAsync();
+            _rows = null;
+        }
+        catch
+        {
+            _nodes = [];
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Nodes is not null)
+        {
+            _nodes = Nodes.ToList();
+            _rows = null;
+        }
+    }
+
+    private List<OrgNode> Rows
+    {
+        get
+        {
+            if (_rows is not null) return _rows;
+
+            var list = new List<OrgNode>();
+            if (_nodes.Count == 0)
+            {
+                // 组织表为空时退回固定部门选项
+                list.AddRange(ZyqdDepartments.All.Select(x => new OrgNode { Name = x, Level = 0 }));
+            }
+            else
+            {
+                var alive = _nodes.Where(x => x.DeleteFlag != "X").ToList();
+                var childIds = alive.Where(x => x.ParentId is not null)
+                    .Select(x => x.ParentId!.Value)
+                    .ToHashSet();
+                var byParent = alive.GroupBy(x => x.ParentId)
+                    .ToDictionary(g => g.Key ?? 0, g => g.OrderBy(x => x.SortNo).ThenBy(x => x.Id).ToList());
+
+                void Walk(long parentKey, int level)
+                {
+                    if (!byParent.TryGetValue(parentKey, out var children)) return;
+                    foreach (var n in children)
+                    {
+                        if (string.IsNullOrWhiteSpace(n.Name)) continue;
+                        list.Add(new OrgNode
+                        {
+                            Id = n.Id,
+                            Name = n.Name,
+                            ParentId = n.ParentId,
+                            Level = level,
+                            HasChildren = childIds.Contains(n.Id)
+                        });
+                        Walk(n.Id, level + 1);
+                    }
+                }
+                Walk(0, 0);
+
+                // 父级缺失的孤儿节点也补进选项，避免下拉里丢部门
+                var seen = list.Select(x => x.Id).ToHashSet();
+                foreach (var orphan in alive.Where(x => !string.IsNullOrWhiteSpace(x.Name)
+                                                        && x.ParentId is not null
+                                                        && !seen.Contains(x.Id)))
+                    list.Add(new OrgNode
+                    {
+                        Id = orphan.Id,
+                        Name = orphan.Name,
+                        ParentId = orphan.ParentId,
+                        Level = 0,
+                        HasChildren = childIds.Contains(orphan.Id)
+                    });
+            }
+
+            // 历史数据里的部门名不在树里（如已撤销的「遮阳研发部」）时补一项，
+            // 避免打开编辑就被清空。
+            var cur = (Value ?? "").Trim();
+            if (cur.Length > 0)
+            {
+                var curKey = ZyqdDepartments.Normalize(cur);
+                if (!list.Any(x => string.Equals(ZyqdDepartments.Normalize(x.Name), curKey, StringComparison.OrdinalIgnoreCase)))
+                    list.Add(new OrgNode { Name = cur, Level = 0 });
+            }
+
+            _rows = list;
+            return _rows;
+        }
+    }
+
+    private bool IsCollapsed(OrgNode row) => row.Id is not null && _collapsed.Contains(row.Id.Value);
+
+    private bool AncestorCollapsed(OrgNode row)
+    {
+        long? p = row.ParentId;
+        while (p is not null)
+        {
+            if (_collapsed.Contains(p.Value)) return true;
+            p = _nodes.FirstOrDefault(x => x.Id == p.Value)?.ParentId;
+        }
+        return false;
+    }
+
+    private IEnumerable<OrgNode> VisibleRows => Rows.Where(r => !AncestorCollapsed(r));
+
+    private void Toggle(OrgNode row)
+    {
+        if (row.Id is null) return;
+        if (!_collapsed.Remove(row.Id.Value)) _collapsed.Add(row.Id.Value);
+    }
+
+    /// <summary>当前值对应的组织节点名（旧写法会映射到树节点；找不到则原样显示）。</summary>
+    private string? Current
+    {
+        get
+        {
+            var value = (Value ?? "").Trim();
+            if (value.Length == 0) return null;
+
+            var key = ZyqdDepartments.Normalize(value);
+            var hit = Rows.FirstOrDefault(x =>
+                string.Equals(ZyqdDepartments.Normalize(x.Name), key, StringComparison.OrdinalIgnoreCase));
+            return hit?.Name ?? value;
+        }
+    }
+
+    private bool IsSelected(OrgNode row)
+        => string.Equals(row.Name, Current, StringComparison.OrdinalIgnoreCase);
+
+    private string PanelStyle => _panelStyle;
+
+    private async Task OnTriggerClickAsync()
+    {
+        if (Disabled) return;
+        if (_open)
+        {
+            _open = false;
+            return;
+        }
+
+        await ExpandAncestorsAsync();
+        _open = true;
+        await PositionPanelAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        _open = false;
+    }
+
+    /// <summary>打开时把当前值所在的上级节点都展开，保证勾选项可见。</summary>
+    private Task ExpandAncestorsAsync()
+    {
+        var cur = Current;
+        if (string.IsNullOrEmpty(cur)) return Task.CompletedTask;
+
+        var hit = Rows.FirstOrDefault(x => string.Equals(x.Name, cur, StringComparison.OrdinalIgnoreCase));
+        if (hit is null) return Task.CompletedTask;
+
+        long? p = hit.ParentId;
+        while (p is not null)
+        {
+            _collapsed.Remove(p.Value);
+            p = _nodes.FirstOrDefault(x => x.Id == p.Value)?.ParentId;
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task PickAsync(OrgNode row)
+    {
+        // 部门文本统一保存组织树节点名，权限与业务判断按节点子树计算。
+        var saved = ZyqdDepartments.CanonicalForSave(row.Name);
+        _open = false;
+        await ValueChanged.InvokeAsync(saved);
+    }
+
+    private async Task ClearAsync()
+    {
+        _open = false;
+        await ValueChanged.InvokeAsync(null);
+    }
+
+    /// <summary>按输入框实际位置对齐固定弹层；下方放不下时翻到上方。</summary>
+    private async Task PositionPanelAsync()
+    {
+        try
+        {
+            var rect = await JS.InvokeAsync<AnchorRect?>("zyqdOrgTreeSelect.rect", _wrap);
+            if (rect is null)
+            {
+                _panelStyle = "left:0;top:0;width:240px;max-height:300px;";
+                return;
+            }
+
+            const double panelMax = 300;
+            var width = Math.Max(rect.Width, 220);
+            var spaceBelow = rect.ViewportHeight - rect.Bottom - 8;
+            var spaceAbove = rect.Top - 8;
+            string topCss;
+            double maxHeight;
+            if (spaceBelow >= 200 || spaceBelow >= spaceAbove)
+            {
+                topCss = $"{rect.Bottom + 2}px";
+                maxHeight = Math.Min(panelMax, Math.Max(120, spaceBelow));
+            }
+            else
+            {
+                maxHeight = Math.Min(panelMax, Math.Max(120, spaceAbove));
+                topCss = $"{Math.Max(8, rect.Top - maxHeight - 2)}px";
+            }
+
+            _panelStyle = $"left:{rect.Left}px;top:{topCss};width:{width}px;max-height:{maxHeight}px;";
+        }
+        catch
+        {
+            _panelStyle = "left:0;top:0;width:240px;max-height:300px;";
+        }
+    }
+}

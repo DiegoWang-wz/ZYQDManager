@@ -63,6 +63,15 @@
             @* 弹性间隔：同排有筛选控件时把操作区推到右侧；操作区独占一行时自然靠左 *@
             <div class="mpl-toolbar-spacer"></div>
             <div class="mpl-actions">
+                <button type="button"
+                        class="mpl-mail-switch @(_mailEnabled ? "is-on" : "is-off")"
+                        title="@(_mailEnabled ? "点击关闭：测试期间不再发送项目提醒邮件" : "点击开启：恢复发送项目提醒邮件")"
+                        disabled="@_mailSwitchBusy"
+                        @onclick="ToggleMailSwitchAsync">
+                    <MudIcon Icon="@(_mailEnabled ? Icons.Material.Filled.Mail : Icons.Material.Filled.MarkEmailUnread)"
+                             Style="font-size:16px"/>
+                    <span>邮件提醒：@(_mailEnabled ? "开" : "关")</span>
+                </button>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                            OnClick="OpenCreateDialog">新建</MudButton>
                 @if (_todoCount > 0)
@@ -181,6 +190,11 @@
                                            Disabled="_busy"
                                            OnClick="@(() => OpenRemindDialog(context))">提醒</MudButton>
                             </span>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Info"
+                                       StartIcon="@Icons.Material.Filled.ContentCopy"
+                                       Class="mpl-ops-btn"
+                                       Disabled="_busy"
+                                       OnClick="@(() => CopyProjectAsync(context))">复制</MudButton>
                         </div>
                     </MudTd>
                 </RowTemplate>
@@ -307,6 +321,31 @@
     .mpl-actions > * { flex: 0 0 auto; }
 
     .mpl-type-select { width: 130px; }
+
+    /* 项目邮件提醒总开关：绿=开、灰=关，一眼看出当前状态 */
+    .mpl-mail-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 4px;
+        border: 1px solid #2e7d32;
+        background: #e8f5e9;
+        color: #2e7d32;
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+    .mpl-mail-switch:hover { background: #c8e6c9; }
+    .mpl-mail-switch.is-off {
+        border-color: #9e9e9e;
+        background: #f5f5f5;
+        color: #616161;
+    }
+    .mpl-mail-switch.is-off:hover { background: #eeeeee; }
+    .mpl-mail-switch:disabled { opacity: .6; cursor: not-allowed; }
     .mpl-filter-select, .mpl-filter-input { width: 180px; min-width: 180px; }
     /* 查询/清空为一整组，整组换行不拆开 */
     .mpl-filter-buttons {
@@ -467,14 +506,15 @@
 
     .motor-project-table .mud-table-cell.mpl-ops-cell {
         right: 0;
-        width: 124px;
-        min-width: 124px;
-        max-width: 124px;
+        width: 172px;
+        min-width: 172px;
+        max-width: 172px;
         padding: 4px 6px !important;
+        white-space: normal;
     }
 
     .motor-project-table .mud-table-cell.mpl-createtime-cell {
-        right: 124px;
+        right: 172px;
         width: 112px;
         min-width: 112px;
         max-width: 112px;
@@ -557,26 +597,31 @@
         background-color: #eeeeee !important;
     }
 
+    /* 操作列 2×2 四宫格（与客户PI列表 .cpi-ops-grid 同款） */
     .mpl-ops-grid {
-        display: flex;
-        flex-direction: row;
-        flex-wrap: nowrap;
-        align-items: center;
-        justify-content: center;
-        gap: 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 28px 28px;
+        gap: 2px 4px;
         width: 100%;
     }
 
+    .mpl-ops-grid > span {
+        display: block;
+        width: 100%;
+        min-width: 0;
+    }
+
     .mpl-ops-grid .mpl-ops-btn.mud-button-root {
-        width: auto;
-        flex: 0 0 auto;
-        min-width: auto !important;
+        width: 100%;
+        min-width: 0 !important;
         height: 28px;
-        padding: 0 4px !important;
+        padding: 0 2px !important;
         margin: 0;
         font-size: 12px;
         line-height: 28px;
         white-space: nowrap;
+        justify-content: center;
     }
 
     .mpl-ops-grid .mpl-ops-btn .mud-button-label {
@@ -795,6 +840,7 @@
         }
 
         _ready = true;
+        _mailEnabled = MailNotify.IsEnabled;
         StateHasChanged();
     }
 
@@ -1227,6 +1273,35 @@
         await TabNav.OpenAsync(EditHref(row));
     }
 
+    /// <summary>复制项目：把当前版本立项单内容预填到一张未入库的新建立项单（V1 草稿），
+    /// 用户修改并点保存后才真正创建项目、立项单与版本行。</summary>
+    private async Task CopyProjectAsync(MotorLxListDto row)
+    {
+        if (IsUnsupported) return;
+
+        var guid = (row.DocGuid ?? "").Trim();
+        if (guid.Length == 0)
+        {
+            Notify.Show("该项目当前版本还没有立项单", Severity.Warning);
+            return;
+        }
+
+        var who = string.IsNullOrWhiteSpace(row.Customer) ? "该项目" : row.Customer;
+        var ok = await DialogService.ShowMessageBoxAsync(
+            "确认复制",
+            $"确定复制 {who} 的立项单吗？将打开一张已预填的新建立项单，修改后点保存才会新建项目，原项目不受影响。",
+            yesText: "复制",
+            cancelText: "取消");
+        if (ok != true) return;
+
+        Persist(_currentPage, _rowsPerPage);
+        var prefix = string.Equals(RoutePrefixOf(row.ProductType), "remote", StringComparison.Ordinal)
+            ? "remote"
+            : "motor";
+        await TabNav.OpenAsync(
+            $"/project/{prefix}/lx/new?copyFrom={Uri.EscapeDataString(guid)}");
+    }
+
     private string DocHref(string kind, string docGuid)
         => $"/project/{RoutePrefix}/{kind}/{Uri.EscapeDataString((docGuid ?? "").Trim())}";
 
@@ -1240,6 +1315,28 @@
     /// <summary>正在确认发送提醒的行；非空时弹出确认弹层。</summary>
     private MotorLxListDto? _remindDialogRow;
     private bool _remindSending;
+
+    /// <summary>项目邮件提醒总开关（全局，测试期可一键关闭）。</summary>
+    private bool _mailEnabled = true;
+    private bool _mailSwitchBusy;
+
+    private async Task ToggleMailSwitchAsync()
+    {
+        if (_mailSwitchBusy) return;
+        _mailSwitchBusy = true;
+        try
+        {
+            var next = !MailNotify.IsEnabled;
+            MailNotify.SetSwitch(next);
+            _mailEnabled = MailNotify.IsEnabled;
+            Notify.Show(next ? "项目邮件提醒已开启" : "项目邮件提醒已关闭，测试期间不再发信",
+                next ? Severity.Success : Severity.Info);
+        }
+        finally
+        {
+            _mailSwitchBusy = false;
+        }
+    }
 
     /// <summary>创建时间列只展示日期（时分秒仍存库，仅展示层截断）。</summary>
     private static string CreateDateText(MotorLxListDto row)
@@ -1270,6 +1367,11 @@
 
     private void OpenRemindDialog(MotorLxListDto row)
     {
+        if (!_mailEnabled)
+        {
+            Notify.Show("项目邮件提醒已关闭，测试期间不发送提醒邮件；可在项目列表工具栏一键开启", Severity.Warning);
+            return;
+        }
         if (!CanRemind(row))
         {
             Notify.Show(RemindTip(row), Severity.Warning);

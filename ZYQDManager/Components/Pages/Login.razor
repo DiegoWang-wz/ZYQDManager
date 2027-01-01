@@ -87,20 +87,11 @@
                             @_sendCodeText
                         </MudButton>
                     </div>
-                    <MudSelect T="string"
-                               @bind-Value="_reg.Department"
-                               Label="部门"
-                               Variant="Variant.Outlined"
-                               Margin="Margin.Dense"
-                               Disabled="_busy"
-                               Required="true"
-                               AnchorOrigin="Origin.BottomCenter"
-                               TransformOrigin="Origin.TopCenter">
-                        @foreach (var dept in ZyqdDepartments.All)
-                        {
-                            <MudSelectItem Value="@dept">@dept</MudSelectItem>
-                        }
-                    </MudSelect>
+                    <OrgTreeSelect Label="部门"
+                                   Value="@_reg.Department"
+                                   ValueChanged="@(v => _reg.Department = v ?? "")"
+                                   Disabled="_busy"
+                                   Required="true"/>
                     <MudSelect T="string"
                                @bind-Value="_reg.Role"
                                Label="身份"
@@ -489,6 +480,18 @@
     [SupplyParameterFromQuery(Name = "returnUrl")]
     public string? ReturnUrl { get; set; }
 
+    /// <summary>IAM 单点登录发现 CentralUsers 无工号后跳过来：panel=register 直接打开注册面板。</summary>
+    [SupplyParameterFromQuery(Name = "panel")]
+    public string? Panel { get; set; }
+
+    /// <summary>IAM 返回的工号，注册页预填。</summary>
+    [SupplyParameterFromQuery(Name = "empNo")]
+    public string? PrefillEmpNo { get; set; }
+
+    /// <summary>IAM 返回的姓名（display_name），注册页预填。</summary>
+    [SupplyParameterFromQuery(Name = "name")]
+    public string? PrefillName { get; set; }
+
     private readonly RegisterForm _reg = new();
     private readonly ForgotForm _fp = new();
 
@@ -560,7 +563,27 @@
         {
         }
 
+        ApplySsoPrefill();
         await RestoreLoginFieldsAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>IAM 单点登录跳到注册页时，按查询参数切到注册面板并预填工号/姓名。</summary>
+    private void ApplySsoPrefill()
+    {
+        if (!string.Equals(Panel, "register", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var empNo = (PrefillEmpNo ?? "").Trim();
+        var name = (PrefillName ?? "").Trim();
+        if (empNo.Length > 0) _reg.EmpNo = empNo;
+        if (name.Length > 0) _reg.DisplayName = name;
+        if (_panel != PanelRegister)
+        {
+            _error = null;
+            _info = "该工号还没有统一账号，请先注册。";
+            _panel = PanelRegister;
+        }
     }
 
     private async Task RestoreLoginFieldsAsync()

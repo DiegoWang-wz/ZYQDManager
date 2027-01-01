@@ -20,12 +20,13 @@ public class CustomsAndPackingExcelService
     private const string LegacyHttpClient = "LegacyFiles";
     private readonly List<(string CellRef, double Value)> _formulaCache = [];
 
-    /// <summary>有铭牌图但合同基础未维护类型，阻止报关/生产导出。</summary>
+    /// <summary>有铭牌图但合同基础未维护类型，或类型仍为旧值「打印贴纸」，阻止保存/导出。</summary>
     public sealed record NameplateTypeExportIssue(
         string ClientNo,
         string MaterialNo,
         string MissingField,
-        int? BaseId);
+        int? BaseId,
+        bool IsLegacy = false);
 
     /// <summary>按客户+物料取合同基础当前的铭牌图片与类型，作为统一数据源。</summary>
     private sealed record NameplateInfo(
@@ -574,7 +575,7 @@ public class CustomsAndPackingExcelService
     /// 21 列，第 3 行为数据行，第 4 行为 *TOTAL 合计行（插行后随之下移）。
     /// A 客户外箱标志 / B 箱唛1 / C 箱唛2 / D 铭牌1 / E 铭牌1类型 / F 铭牌2 / G 铭牌2类型 /
     /// H 客户PO号 / I 客户型号 / J SAP订单号 / K SAP物料代码 / L 物料名称 / M 数量 /
-    /// N 打包方式 / O 箱数 / P 纸箱尺寸 / Q 净重 / R 毛重 / S 总净重 / T 总毛重 / U 体积。
+    /// N 打包方式 / O 箱数 / P 纸箱尺寸 / Q 净重 / R 毛重 / S 总净重 / T 总毛重 / U 体积 / V 备注。
     /// </summary>
     private async Task FillDomesticProductAsync(
         IXLWorksheet ws,
@@ -585,6 +586,7 @@ public class CustomsAndPackingExcelService
     {
         const int dataNpoi = 2; // Excel row 3
         EnsureRows(ws, dataNpoi + 1, lists.Count);
+        EnsureDomesticRemarkColumn(ws, dataNpoi + 1, dataNpoi + lists.Count + 1);
 
         var title = BuildDomesticTitle(main, lists);
         var typeMap = await LoadNameplateTypeMapAsync(lists, ct, domestic: true);
@@ -623,6 +625,7 @@ public class CustomsAndPackingExcelService
             WriteDomesticCalcRow(ws, r, item);
             Set(ws, r, 13, FormatPacking(item));    // N 打包方式
             Set(ws, r, 15, item.Carton_Size);       // P 纸箱尺寸
+            Set(ws, r, 21, item.Remark);            // V 备注 Notes
         }
 
         var totalRow = dataNpoi + lists.Count;
@@ -668,6 +671,42 @@ public class CustomsAndPackingExcelService
         SetFormula(ws, npoiRow, 20,
             $"IFERROR(CEILING(O{excelRow}*{bj}*{bk}*{bl}/1000000000,0.01),0)",
             item.volume, "0.00");
+    }
+
+    /// <summary>
+    /// 内销模板的「备注」列（V）是后加的：模板只有 V2 表头，数据行/合计行没有 V 单元格，
+    /// 列宽和 V1 合并也未包含 V 列。这里补齐列宽、标题合并范围，并把 V 列样式对齐左侧 U 列，
+    /// 避免导出的备注列没有边框。
+    /// </summary>
+    private static void EnsureDomesticRemarkColumn(IXLWorksheet ws, int firstDataExcelRow, int totalExcelRow)
+    {
+        const int remarkCol = 22; // V
+        const int headerExcelRow = 2;
+
+        ws.Column(remarkCol).Width = 40;
+
+        // 标题行合并范围从 A1:U1 扩到 A1:V1，V1 样式对齐 U1
+        ws.Cell(1, remarkCol).Style = ws.Cell(1, remarkCol - 1).Style;
+        var oldTitle = ws.Range(1, 1, 1, remarkCol - 1);
+        if (oldTitle.IsMerged()) oldTitle.Unmerge();
+        ws.Range(1, 1, 1, remarkCol).Merge();
+
+        // 表头 V2：模板是后加的，没有边框/底色，复制 U2 的样式并居中
+        var headerCell = ws.Cell(headerExcelRow, remarkCol);
+        headerCell.Style = ws.Cell(headerExcelRow, remarkCol - 1).Style;
+        headerCell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        headerCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+        // 明细行：复制 U 列样式补边框，备注自动换行
+        for (var r = firstDataExcelRow; r < totalExcelRow; r++)
+        {
+            var cell = ws.Cell(r, remarkCol);
+            cell.Style = ws.Cell(r, remarkCol - 1).Style;
+            cell.Style.Alignment.WrapText = true;
+        }
+
+        // 合计行：补上与 U 列一致的边框
+        ws.Cell(totalExcelRow, remarkCol).Style = ws.Cell(totalExcelRow, remarkCol - 1).Style;
     }
 
     private void WriteDomesticTotalFormulas(
@@ -746,7 +785,7 @@ public class CustomsAndPackingExcelService
         return string.IsNullOrWhiteSpace(raw) ? stored : raw;
     }
 
-    /// <summary>报关/生产导出前：有铭牌图但合同基础缺类型的行。</summary>
+    /// <summary>报关/生产导出前：有铭牌图但合同基础缺类型、或类型仍为旧值「打印贴纸」的行。</summary>
     public async Task<IReadOnlyList<NameplateTypeExportIssue>> FindMissingNameplateTypesAsync(
         string? documentGuid, CancellationToken ct = default)
     {
@@ -776,33 +815,84 @@ public class CustomsAndPackingExcelService
             var mat = (item.materialNo ?? "").Trim();
 
             // 以合同基础当前图片为准，装箱明细里残留的旧图片路径不再触发缺类型
-            if (HasUrl(info.Url1) && string.IsNullOrWhiteSpace(info.Type1))
-            {
-                var sig = key + "|1";
-                if (seen.Add(sig))
-                    issues.Add(new NameplateTypeExportIssue(client, mat, "铭牌1类型", info.BaseId));
-            }
-
-            if (HasUrl(info.Url2) && string.IsNullOrWhiteSpace(info.Type2))
-            {
-                var sig = key + "|2";
-                if (seen.Add(sig))
-                    issues.Add(new NameplateTypeExportIssue(client, mat, "铭牌2类型", info.BaseId));
-            }
+            CollectNameplateIssues(key, client, mat, info, issues, seen);
         }
 
         return issues;
+    }
+
+    /// <summary>
+    /// 装箱单保存前（编辑页内存数据，尚未落库）：明细在 ApplyPackingBasicDataAsync 之后
+    /// 已带出合同基础当前的铭牌图片与类型。有铭牌图但未维护类型，或类型仍是旧值
+    /// 「打印贴纸」时返回问题清单；未匹配到合同基础（BaseId=0）的行不检查。
+    /// </summary>
+    /// <param name="legacyOnly">true=只查旧值「打印贴纸」（保存时用）；false=缺类型+旧值都查（导出时用）。</param>
+    public static IReadOnlyList<NameplateTypeExportIssue> FindNameplateTypeIssues(
+        string? clientNo, IList<CustomsAndPackingLineDto> lines, bool legacyOnly = false)
+    {
+        if (lines.Count == 0) return [];
+        var client = (clientNo ?? "").Trim();
+        var issues = new List<NameplateTypeExportIssue>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in lines)
+        {
+            if (line.BaseId <= 0) continue;
+            var mat = (line.materialNo ?? "").Trim();
+            var key = NameplateTypeKey(client, mat);
+            if (key.Length == 0) continue;
+
+            CheckSlot(key, client, mat, line.BaseId, line.nameplate_url, line.nameplate_type, 1, issues, seen, legacyOnly);
+            CheckSlot(key, client, mat, line.BaseId, line.nameplate_url2, line.nameplate_type2, 2, issues, seen, legacyOnly);
+        }
+        return issues;
+    }
+
+    private static void CheckSlot(
+        string key, string client, string mat, int baseId,
+        string? url, string? type, int slot,
+        List<NameplateTypeExportIssue> issues, HashSet<string> seen, bool legacyOnly = false)
+    {
+        if (!HasUrl(url)) return;
+        var field = slot == 1 ? "铭牌1类型" : "铭牌2类型";
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            if (!legacyOnly && seen.Add(key + "|" + slot))
+                issues.Add(new NameplateTypeExportIssue(client, mat, field, baseId));
+        }
+        else if (NameplateTypes.IsLegacy(type))
+        {
+            if (seen.Add(key + "|" + slot + "|legacy"))
+                issues.Add(new NameplateTypeExportIssue(client, mat, field, baseId, IsLegacy: true));
+        }
+    }
+
+    private static void CollectNameplateIssues(
+        string key, string client, string mat, NameplateInfo info,
+        List<NameplateTypeExportIssue> issues, HashSet<string> seen)
+    {
+        CheckSlot(key, client, mat, info.BaseId ?? 0, info.Url1, info.Type1, 1, issues, seen);
+        CheckSlot(key, client, mat, info.BaseId ?? 0, info.Url2, info.Type2, 2, issues, seen);
     }
 
     public static string FormatNameplateTypeIssues(IReadOnlyList<NameplateTypeExportIssue> issues)
     {
         if (issues.Count == 0) return "";
         var lines = issues.Take(8)
-            .Select(x => $"客户 {x.ClientNo} / 物料 {x.MaterialNo}：缺{x.MissingField}")
+            .Select(x => x.IsLegacy
+                ? $"客户 {x.ClientNo} / 物料 {x.MaterialNo}：{x.MissingField}仍为旧值「打印贴纸」"
+                : $"客户 {x.ClientNo} / 物料 {x.MaterialNo}：缺{x.MissingField}")
             .ToList();
         if (issues.Count > 8)
             lines.Add($"…等共 {issues.Count} 处");
-        return "有铭牌图片但未维护铭牌类型，请先到合同基础数据补全：\n" + string.Join("\n", lines);
+        var anyLegacy = issues.Any(x => x.IsLegacy);
+        var anyMissing = issues.Any(x => !x.IsLegacy);
+        var head = (anyMissing, anyLegacy) switch
+        {
+            (true, true) => "有铭牌图片但未维护铭牌类型，或类型仍为旧值「打印贴纸」，请先到合同基础数据补全：\n",
+            (true, false) => "有铭牌图片但未维护铭牌类型，请先到合同基础数据补全：\n",
+            _ => "铭牌类型仍为旧值「打印贴纸」，请先到合同基础数据改为「打印贴纸(贴产品)」或「打印贴纸(贴内盒)」：\n"
+        };
+        return head + string.Join("\n", lines);
     }
 
     /// <summary>按客户+物料从合同基础批量取铭牌图片和类型。</summary>
@@ -972,10 +1062,16 @@ public class CustomsAndPackingExcelService
     {
         if (count <= 1) return;
         var extra = count - 1;
+        var templateHeight = ws.Row(templateExcelRow).Height;
         ws.Row(templateExcelRow).InsertRowsBelow(extra);
         var src = ws.Range(templateExcelRow, 1, templateExcelRow, ws.LastColumnUsed()?.ColumnNumber() ?? 40);
         for (var i = 0; i < extra; i++)
+        {
             src.CopyTo(ws.Cell(templateExcelRow + 1 + i, 1));
+            // CopyTo 只复制单元格样式不复制行高，模板第 3 行高度（200.1）需手动带到新增行，
+            // 否则后续明细行回落到默认高度、表格错位
+            ws.Row(templateExcelRow + 1 + i).Height = templateHeight;
+        }
     }
 
     private static void MergeSame(IXLWorksheet ws, List<string?> keys, int[] npoiCols, int excelStartRow)

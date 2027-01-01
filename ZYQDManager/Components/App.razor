@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/motor-sheet.css?v=@MotorSheetCssVersion"/>
     <link href="@Assets["_content/MudBlazor/MudBlazor.min.css"]" rel="stylesheet"/>
     <ImportMap/>
-    <link rel="icon" type="image/png" href="favicon.png"/>
+    <link rel="icon" type="image/png" href="@($"favicon.png?v={FaviconVersion}")"/>
     <HeadOutlet @rendermode="InteractiveServer"/>
 </head>
 <body>
@@ -43,6 +43,26 @@
             {
                 var root = Env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
                 var path = Path.Combine(root, "css", "motor-sheet.css");
+                return File.Exists(path)
+                    ? File.GetLastWriteTimeUtc(path).Ticks.ToString()
+                    : "1";
+            }
+            catch
+            {
+                return "1";
+            }
+        }
+    }
+
+    /// <summary>favicon 版本号（文件写入时间），替换图标后普通刷新即可生效。</summary>
+    private string FaviconVersion
+    {
+        get
+        {
+            try
+            {
+                var root = Env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
+                var path = Path.Combine(root, "favicon.png");
                 return File.Exists(path)
                     ? File.GetLastWriteTimeUtc(path).Ticks.ToString()
                     : "1";

@@ -22,6 +22,7 @@ public class SqlServerDbContext : DbContext
     public DbSet<ProjectVersionModel> ProjectVersions => Set<ProjectVersionModel>();
     public DbSet<ProjectFlowLogModel> ProjectFlowLogs => Set<ProjectFlowLogModel>();
     public DbSet<EmployeeModel> Employees => Set<EmployeeModel>();
+    public DbSet<OrgDepartmentModel> OrgDepartments => Set<OrgDepartmentModel>();
     public DbSet<ZyqdCotractBaseModel> CotractBases => Set<ZyqdCotractBaseModel>();
     public DbSet<ZyqdCotractPiModel> CotractPis => Set<ZyqdCotractPiModel>();
     public DbSet<ZyqdBalancePayTypeModel> BalancePayTypes => Set<ZyqdBalancePayTypeModel>();
@@ -131,6 +132,8 @@ public class SqlServerDbContext : DbContext
             entity.Property(e => e.Department).HasMaxLength(100);
             entity.Property(e => e.Position).HasMaxLength(50);
         });
+
+        modelBuilder.Entity<OrgDepartmentModel>(entity => entity.ToTable("T_ZYQD_Org"));
 
         modelBuilder.Entity<ProjectModel>(entity =>
         {

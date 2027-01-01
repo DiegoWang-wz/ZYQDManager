@@ -19,11 +19,13 @@ public static class ProjectSpecialSettings
     /// <summary>
     /// 研发部门 → 研发经理组。
     /// 组内经理可以看到「销售提交给本部门工程师」的全部项目（立项单 / 规格书 / 承认书）。
+    /// Department 是组织架构树里的根节点名（遮阳驱动研发一部 / 二部），
+    /// 其下级科室（电子科/机械科）自动归入该部门。
     /// </summary>
     public static readonly IReadOnlyList<RdManagerTeam> RdManagerTeams =
     [
-        new("遮阳研发一部", ["105033", "104503"]), // 刘涛、刘钒帆
-        new("遮阳研发二部", ["100190", "103403"])  // 章浙康、刘喜阳
+        new("遮阳驱动研发一部", ["105033", "104503"]), // 刘涛、刘钒帆
+        new("遮阳驱动研发二部", ["100190", "103403"])  // 章浙康、刘喜阳
     ];
 
     /// <summary>研发部门清单：销售小组的阅读范围只放这两个部门的项目。</summary>
@@ -66,19 +68,38 @@ public static class ProjectSpecialSettings
         return team?.MemberEmpNos ?? [];
     }
 
-    /// <summary>返回指定部门的研发经理工号（按配置顺序，第一位可作为主审批人）。</summary>
-    public static IReadOnlyList<string> ManagersOfDepartment(string? department)
+    /// <summary>
+    /// 返回指定部门的研发经理工号（按配置顺序，第一位可作为主审批人）。
+    /// 按组织树判断：department 属于某研发部门节点本身或其任意下级科室，都归该部门的经理组。
+    /// </summary>
+    public static IReadOnlyList<string> ManagersOfDepartment(string? department, OrgTree? tree = null)
     {
         var dept = (department ?? "").Trim();
         if (dept.Length == 0) return [];
 
-        var team = RdManagerTeams.FirstOrDefault(t => Same(t.Department, dept));
+        var team = RdManagerTeams.FirstOrDefault(t => MatchesDepartment(t.Department, dept, tree));
         return team?.ManagerEmpNos ?? [];
     }
 
-    /// <summary>该工号是否指定部门的研发经理。</summary>
-    public static bool IsManagerOfDepartment(string? empNo, string? department)
-        => ManagersOfDepartment(department).Any(x => Same(x, empNo));
+    /// <summary>该工号是否指定部门（含其下级科室）的研发经理。</summary>
+    public static bool IsManagerOfDepartment(string? empNo, string? department, OrgTree? tree = null)
+        => ManagersOfDepartment(department, tree).Any(x => Same(x, empNo));
+
+    /// <summary>
+    /// 部门归属：有组织树时按「节点及下级」判断；没有树资料时退回名称归一化比较，
+    /// 兼容「遮阳研发一部」这类历史写法。
+    /// </summary>
+    public static bool MatchesDepartment(string? rootDepartment, string? department, OrgTree? tree = null)
+    {
+        var root = (rootDepartment ?? "").Trim();
+        var dept = (department ?? "").Trim();
+        if (root.Length == 0 || dept.Length == 0) return false;
+
+        if (tree is not null && tree.Nodes.Count > 0)
+            return tree.Contains(root, dept);
+
+        return ZyqdDepartments.Normalize(root) == ZyqdDepartments.Normalize(dept);
+    }
 
     // ==================== 报价单可视范围 ====================
 

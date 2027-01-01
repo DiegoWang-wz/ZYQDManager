@@ -415,3 +415,18 @@ window.zyqdLayoutPageTitle = (function () {
 
     return schedule;
 })();
+
+// 树形部门选择器：返回容器在视口里的位置，供固定定位弹层对齐
+window.zyqdOrgTreeSelect = {
+    rect: function (el) {
+        if (!el) return null;
+        var r = el.getBoundingClientRect();
+        return {
+            left: r.left,
+            top: r.top,
+            bottom: r.bottom,
+            width: r.width,
+            viewportHeight: window.innerHeight
+        };
+    }
+};

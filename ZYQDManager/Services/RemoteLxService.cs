@@ -12,11 +12,13 @@ public class RemoteLxService
 
     private readonly SqlServerDbContext _db;
     private readonly RemotePermissionService _perm;
+    private readonly OrgDepartmentService _orgs;
 
-    public RemoteLxService(SqlServerDbContext db, RemotePermissionService perm)
+    public RemoteLxService(SqlServerDbContext db, RemotePermissionService perm, OrgDepartmentService orgs)
     {
         _db = db;
         _perm = perm;
+        _orgs = orgs;
     }
 
     public Task<RemoteLxModel?> GetByDocGuidAsync(string docGuid, CancellationToken ct = default)
@@ -305,6 +307,32 @@ public class RemoteLxService
     }
 
     /// <summary>
+    /// 读取复制源立项单的业务参数，生成一份尚未入库的新立项单（V1 草稿）模板。
+    /// 仅在内存里复制业务字段，不写库；用户点保存时才由 SaveDraftAsync 真正创建项目/立项单/版本行。
+    /// </summary>
+    public async Task<(bool Ok, string Message, RemoteLxModel? Template)> LoadCopyTemplateAsync(
+        string? sourceDocGuid, string? empNo, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(sourceDocGuid))
+            return (false, "缺少源立项单", null);
+        if (string.IsNullOrWhiteSpace(empNo))
+            return (false, "无法获取当前登录工号，请重新登录后再复制", null);
+
+        var src = await _db.RemoteLx.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.DocGuid == sourceDocGuid.Trim() && x.DeleteFlag != "X", ct);
+        if (src is null) return (false, "源立项单不存在或已删除", null);
+
+        var template = new RemoteLxModel
+        {
+            VersionNo = FirstVersionNo,
+            IsDraft = true,
+            Status = RemoteFlow.LxDraft
+        };
+        CopyBusinessFields(src, template);
+        return (true, "已载入复制内容，保存后才会生成新项目", template);
+    }
+
+    /// <summary>
     /// 确保版本行存在（老数据 / 只建了立项单没建版本行的情况）。
     /// 节点落到「立项单编制中」，待办人是项目负责人。
     /// </summary>
@@ -357,7 +385,7 @@ public class RemoteLxService
             .Where(x => x.DeleteFlag != "X"
                         && x.Status != ProjectStatus.Void
                         && x.ProductType == type);
-        q = ApplyVisibility(q, myEmpNo, myRole, viewAllProjects);
+        q = await ApplyVisibility(q, myEmpNo, myRole, viewAllProjects);
 
         q = ApplyProjectFilters(q, query.Filters, query.FilterColumn, query.Keyword);
 
@@ -396,7 +424,7 @@ public class RemoteLxService
 
         // 当前版本优先取项目表上的 CurrentVersionNo，取不到就按版本号倒序取最新，
         // 等价于原来的 SameVersion(...) ?? OrderByDescending(VersionNo).First()。
-        var todoQ = ApplyVisibility(
+        var todoQ = await ApplyVisibility(
             _db.Projects.AsNoTracking()
                 .Where(x => x.DeleteFlag != "X"
                             && x.Status != ProjectStatus.Void
@@ -881,7 +909,11 @@ public class RemoteLxService
     /// 人员管理「数据范围」里勾了「全部项目（项目管理）」的也看全部。
     /// 必须在分页前过滤，否则分页总数会包含无权查看的项目。
     /// </summary>
-    private IQueryable<ProjectModel> ApplyVisibility(
+    /// <summary>
+    /// 按组织树计算部门范围的可见性：研发经理按「其负责的研发部门节点 + 全部下级科室」匹配工程师，
+    /// 销售小组按「研发一部/二部节点 + 全部下级科室」筛选项目。
+    /// </summary>
+    private async Task<IQueryable<ProjectModel>> ApplyVisibility(
         IQueryable<ProjectModel> q, string? myEmpNo, string? myRole, bool viewAllProjects = false)
     {
         var me = (myEmpNo ?? "").Trim();
@@ -913,6 +945,11 @@ public class RemoteLxService
             var departments = ProjectSpecialSettings.DepartmentsOfManager(me).ToList();
             if (departments.Count == 0) return selfScope;
 
+            var tree = await _orgs.GetTreeAsync();
+            var orgIds = departments.SelectMany(d => tree.SubtreeIds(d)).ToList();
+            var deptNames = departments.SelectMany(d => tree.SubtreeNames(d)).ToList();
+            if (orgIds.Count == 0 && deptNames.Count == 0) return selfScope;
+
             return q.Where(x =>
                 _db.RemoteLx.Any(l => l.ProjectGuid == x.ProjectGuid
                                       && l.DeleteFlag != "X"
@@ -934,8 +971,8 @@ public class RemoteLxService
                                                                           && v.VersionNo == x.CurrentVersionNo
                                                                           && v.CurrentNode > RemoteNode.AssignEngineer)
                                          && _db.Employees.Any(e => e.EmpNo == l.EngineerCode
-                                                                   && e.Department != null
-                                                                   && departments.Contains(e.Department))));
+                                                                   && ((e.OrgId != null && orgIds.Contains(e.OrgId.Value))
+                                                                       || (e.Department != null && deptNames.Contains(e.Department))))));
         }
 
         // 销售：本人提交的始终可见；配置了销售小组时，本组同事提交给研发一部 / 二部的项目也可见。
@@ -945,6 +982,9 @@ public class RemoteLxService
             return q.Where(x => x.OwnerEmpNo == me);
 
         var rdDepartments = ProjectSpecialSettings.RdDepartments.ToList();
+        var tree2 = await _orgs.GetTreeAsync();
+        var rdOrgIds = rdDepartments.SelectMany(d => tree2.SubtreeIds(d)).ToList();
+        var rdDeptNames = rdDepartments.SelectMany(d => tree2.SubtreeNames(d)).ToList();
         return q.Where(x =>
             x.OwnerEmpNo == me
             || (x.OwnerEmpNo != null
@@ -954,8 +994,8 @@ public class RemoteLxService
                                          && l.VersionNo == x.CurrentVersionNo
                                          && l.EngineerCode != null
                                          && _db.Employees.Any(e => e.EmpNo == l.EngineerCode
-                                                                   && e.Department != null
-                                                                   && rdDepartments.Contains(e.Department)))));
+                                                                   && ((e.OrgId != null && rdOrgIds.Contains(e.OrgId.Value))
+                                                                       || (e.Department != null && rdDeptNames.Contains(e.Department)))))));
     }
 
     private static IQueryable<ProjectModel> ApplyProjectSort(

@@ -15,6 +15,12 @@ public class EmployeeModel
     public string? EmpName { get; set; }
     public string? Department { get; set; }
     public string? Position { get; set; }
+
+    /// <summary>
+    /// 所属组织节点（T_ZYQD_Org.Id），与 Department 文本（组织树节点名）一一对应；
+    /// 部门权限按组织树节点及全部下级科室判断。
+    /// </summary>
+    public long? OrgId { get; set; }
     public bool IsActive { get; set; }
     public DateTime LastSyncTime { get; set; }
 }

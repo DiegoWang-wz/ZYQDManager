@@ -243,7 +243,7 @@
                                        Required="@HasNameplate1"
                                        Disabled="_busy"
                                        Class="cb-nameplate-type-select">
-                                @foreach (var opt in NameplateTypes.All)
+                                @foreach (var opt in NameplateTypes.OptionsFor(_model.nameplate_type))
                                 {
                                     <MudSelectItem T="string" Value="@opt">@opt</MudSelectItem>
                                 }
@@ -273,7 +273,7 @@
                                        Required="@HasNameplate2"
                                        Disabled="_busy"
                                        Class="cb-nameplate-type-select">
-                                @foreach (var opt in NameplateTypes.All)
+                                @foreach (var opt in NameplateTypes.OptionsFor(_model.nameplate_type2))
                                 {
                                     <MudSelectItem T="string" Value="@opt">@opt</MudSelectItem>
                                 }
@@ -651,7 +651,7 @@
     }
 
     .cb-nameplate-type-select {
-        max-width: 180px;
+        max-width: 240px;
     }
 
     .cb-nameplate-type-ro {
@@ -659,7 +659,7 @@
         flex-direction: column;
         gap: 2px;
         font-size: 14px;
-        max-width: 180px;
+        max-width: 240px;
     }
 
     .cb-nameplate-type-label {

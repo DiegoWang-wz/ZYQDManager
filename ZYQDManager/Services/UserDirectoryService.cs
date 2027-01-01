@@ -205,6 +205,12 @@ public class UserDirectoryService
 
         try
         {
+            var orgs = await _db.OrgDepartments.AsNoTracking()
+                .Where(x => x.DeleteFlag != "X")
+                .Select(x => new OrgDepartmentModel { Id = x.Id, Name = x.Name, IsEnabled = x.IsEnabled })
+                .ToListAsync(ct);
+            var orgId = OrgDepartmentService.ResolveOrgId(department, orgs);
+
             await _db.Database.ExecuteSqlRawAsync(
                 UpsertEmployeeSql,
                 new object[]
@@ -213,7 +219,8 @@ public class UserDirectoryService
                     new SqlParameter("@name", Nullable(name)),
                     new SqlParameter("@department", Nullable(department)),
                     new SqlParameter("@role", Nullable(role)),
-                    new SqlParameter("@isActive", isActive)
+                    new SqlParameter("@isActive", isActive),
+                    new SqlParameter("@orgId", (object?)orgId ?? DBNull.Value)
                 },
                 ct);
 
@@ -229,12 +236,14 @@ public class UserDirectoryService
     /// <summary>
     /// 全量对齐：把 CommonApi.dbo.CentralUsers 里已开通 ZYQDManager 的账号，
     /// 按角色 / 姓名 / 部门刷新到 T_ZYQD_Employee。启动时跑一次，补掉漏同步的人。
+    /// 之后按部门文本回填 OrgId（映射到 T_ZYQD_Org.Id），用于人员管理按组织树筛选。
     /// </summary>
     public async Task<int> SyncEmployeesFromCentralAsync(CancellationToken ct = default)
     {
         try
         {
             var affected = await _db.Database.ExecuteSqlRawAsync(SyncEmployeesSql, ct);
+            await SyncEmployeeOrgIdsAsync(ct);
             Cache.Clear();
             _logger.LogInformation("T_ZYQD_Employee 快照同步完成，影响行数={Rows}", affected);
             return affected;
@@ -246,6 +255,33 @@ public class UserDirectoryService
         }
     }
 
+    /// <summary>把 T_ZYQD_Employee.Department 按名称归一化映射到 T_ZYQD_Org.Id，回填 OrgId。</summary>
+    private async Task SyncEmployeeOrgIdsAsync(CancellationToken ct)
+    {
+        var orgs = await _db.OrgDepartments.AsNoTracking()
+            .Where(x => x.DeleteFlag != "X")
+            .Select(x => new OrgDepartmentModel { Id = x.Id, Name = x.Name, IsEnabled = x.IsEnabled })
+            .ToListAsync(ct);
+
+        var rows = await _db.Employees.AsNoTracking()
+            .Select(x => new { x.EmpNo, x.Department, x.OrgId })
+            .ToListAsync(ct);
+
+        foreach (var r in rows)
+        {
+            var orgId = OrgDepartmentService.ResolveOrgId(r.Department, orgs);
+            if (orgId == r.OrgId) continue;
+            await _db.Database.ExecuteSqlRawAsync(
+                "UPDATE dbo.T_ZYQD_Employee SET OrgId = @orgId WHERE EmpNo = @empNo;",
+                new object[]
+                {
+                    new SqlParameter("@orgId", (object?)orgId ?? DBNull.Value),
+                    new SqlParameter("@empNo", r.EmpNo)
+                },
+                ct);
+        }
+    }
+
     private static object Nullable(string? value)
         => string.IsNullOrWhiteSpace(value) ? DBNull.Value : value.Trim();
 
@@ -253,14 +289,15 @@ public class UserDirectoryService
         MERGE dbo.T_ZYQD_Employee AS t
         USING (SELECT @empNo AS EmpNo) AS s
             ON t.EmpNo = s.EmpNo
-        WHEN MATCHED THEN UPDATE SET
+            WHEN MATCHED THEN UPDATE SET
             EmpName = COALESCE(@name, t.EmpName),
             Department = COALESCE(@department, t.Department),
             Position = COALESCE(@role, t.Position),
+            OrgId = CASE WHEN @department IS NULL THEN t.OrgId ELSE @orgId END,
             IsActive = @isActive,
-            LastSyncTime = SYSUTCDATETIME()
-        WHEN NOT MATCHED THEN INSERT (EmpNo, EmpName, Department, Position, IsActive, LastSyncTime)
-            VALUES (@empNo, @name, @department, @role, @isActive, SYSUTCDATETIME());
+            LastSyncTime = SYSDATETIME()
+        WHEN NOT MATCHED THEN INSERT (EmpNo, EmpName, Department, Position, OrgId, IsActive, LastSyncTime)
+            VALUES (@empNo, @name, @department, @role, @orgId, @isActive, SYSDATETIME());
         """;
 
     private const string SyncEmployeesSql = """
@@ -301,8 +338,8 @@ public class UserDirectoryService
                 Department = COALESCE(s.Department, t.Department),
                 Position = COALESCE(s.Position, t.Position),
                 IsActive = s.IsActive,
-                LastSyncTime = SYSUTCDATETIME()
+                LastSyncTime = SYSDATETIME()
         WHEN NOT MATCHED BY TARGET THEN INSERT (EmpNo, EmpName, Department, Position, IsActive, LastSyncTime)
-            VALUES (s.EmpNo, s.EmpName, s.Department, s.Position, s.IsActive, SYSUTCDATETIME());
+            VALUES (s.EmpNo, s.EmpName, s.Department, s.Position, s.IsActive, SYSDATETIME());
         """;
 }

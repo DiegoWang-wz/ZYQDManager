@@ -54,19 +54,31 @@ public class RdEngineerDirectoryService
 
     private readonly SqlServerDbContext _db;
     private readonly ILogger<RdEngineerDirectoryService> _logger;
+    private readonly OrgDepartmentService _orgs;
 
-    public RdEngineerDirectoryService(SqlServerDbContext db, ILogger<RdEngineerDirectoryService> logger)
+    public RdEngineerDirectoryService(SqlServerDbContext db, ILogger<RdEngineerDirectoryService> logger, OrgDepartmentService orgs)
     {
         _db = db;
         _logger = logger;
+        _orgs = orgs;
     }
 
     /// <summary>
-    /// 部门选项：固定「遮阳研发一部 / 遮阳研发二部」，与人员管理页的部门下拉同源。
+    /// 部门选项：研发一部 / 研发二部两个根节点（从组织树里按名称取），
+    /// 与人员管理页的部门下拉同源；组织树为空时退回固定选项。
     /// </summary>
-    public Task<(bool Ok, List<string> Departments, string? Message)> GetDepartmentsAsync(
+    public async Task<(bool Ok, List<string> Departments, string? Message)> GetDepartmentsAsync(
         CancellationToken ct = default)
-        => Task.FromResult<(bool, List<string>, string?)>((true, FixedDepartments.ToList(), null));
+    {
+        var tree = await _orgs.GetTreeAsync(ct);
+        var list = new List<string>();
+        foreach (var root in FixedDepartments)
+        {
+            var hit = tree.Find(root);
+            list.Add(hit?.Name ?? root);
+        }
+        return (true, list, null);
+    }
 
     /// <summary>按部门取研发工程师（Role = rd_engineer 且启用）。</summary>
     public Task<(bool Ok, List<RdEngineerOption> List, string? Message)> QueryEngineersAsync(
@@ -83,7 +95,14 @@ public class RdEngineerDirectoryService
         var dept = (department ?? "").Trim();
         if (dept.Length == 0) return (true, list, null);
 
-        return (true, list.Where(x => SameDepartment(x.Department, dept)).ToList(), null);
+        // 按组织树筛选：选中研发一部/二部时，其下级科室的工程师也算本部门
+        var tree = await _orgs.GetTreeAsync(ct);
+        var subtreeIds = tree.SubtreeIds(dept);
+        var subtreeNames = tree.SubtreeNames(dept);
+        return (true, list.Where(x => SameDepartment(x.Department, dept)
+                                      || (x.Department != null && subtreeNames.Contains(x.Department.Trim()))
+                                      || (tree.ResolveId(x.Department) is { } id && subtreeIds.Contains(id)))
+            .ToList(), null);
     }
 
     /// <summary>
@@ -158,21 +177,14 @@ public class RdEngineerDirectoryService
     private static string ReadString(DbDataReader reader, int index)
         => reader.IsDBNull(index) ? "" : (reader.GetValue(index)?.ToString() ?? "").Trim();
 
-    /// <summary>部门宽松匹配：「研发一部」与「遮阳研发一部」视为同一个部门。</summary>
+    /// <summary>部门宽松匹配：「研发一部」「遮阳研发一部」「遮阳驱动研发一部」视为同一个部门。</summary>
     public static bool SameDepartment(string? a, string? b)
     {
-        var x = Normalize(a);
-        var y = Normalize(b);
+        var x = ZyqdDepartments.Normalize(a);
+        var y = ZyqdDepartments.Normalize(b);
         if (x.Length == 0 || y.Length == 0) return false;
         if (x == y) return true;
         return x.Contains(y, StringComparison.OrdinalIgnoreCase)
                || y.Contains(x, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string Normalize(string? dept)
-    {
-        var s = (dept ?? "").Trim().Replace(" ", "").Replace("　", "");
-        if (s.StartsWith("遮阳", StringComparison.Ordinal)) s = s[2..];
-        return s;
     }
 }

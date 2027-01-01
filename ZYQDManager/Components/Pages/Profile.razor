@@ -6,6 +6,7 @@
 @inject UserDirectoryService Directory
 @inject CentralUserInformationService UserInfo
 @inject CotractBaseService CotractBase
+@inject OrgDepartmentService OrgDepartments
 
 <PageTitle>个人信息</PageTitle>
 
@@ -57,7 +58,7 @@
                                 <div class="profile-meta">
                                     <span>
                                         <MudIcon Icon="@Icons.Material.Outlined.Apartment"/>
-                                        @_department
+                                        @DeptDisplay
                                     </span>
                                 </div>
                             }
@@ -97,17 +98,12 @@
                                               Immediate="true"/>
                             </div>
                             <div class="profile-field">
-                                <MudSelect T="string"
-                                           @bind-Value="_department"
-                                           Label="部门"
-                                           Variant="Variant.Outlined"
-                                           Disabled="@(_busy || _readOnly)"
-                                           Clearable="true">
-                                    @foreach (var dept in ZyqdDepartments.Options(_department))
-                                    {
-                                        <MudSelectItem Value="@dept">@dept</MudSelectItem>
-                                    }
-                                </MudSelect>
+                                <OrgTreeSelect Label="部门"
+                                               Value="@_department"
+                                               ValueChanged="@(v => _department = v ?? "")"
+                                               Disabled="@(_busy || _readOnly)"
+                                               Clearable="true"
+                                               Margin="Margin.None"/>
                             </div>
                             <div class="profile-field">
                                 <MudTextField @bind-Value="_email"
@@ -494,6 +490,24 @@
         margin-bottom: 0;
     }
 
+    /* 部门树选择器去掉 dense 的 40px 高度，与同排其它 Outlined 输入框保持等高对齐 */
+    .profile-field .org-ts .mud-input-control {
+        margin-top: 0;
+        margin-bottom: 0;
+    }
+
+    .profile-field .org-ts .mud-input {
+        height: 56px;
+        box-sizing: border-box;
+    }
+
+    .profile-field .org-ts .mud-input input {
+        height: 56px;
+        padding: 0 14px;
+        font-size: 1rem;
+        line-height: 1.4375em;
+    }
+
     .profile-field-hint {
         margin-top: 4px;
         font-size: 12px;
@@ -745,6 +759,22 @@
     /// <summary>普通身份随时可以自助切换，与当前部门无关。</summary>
     private bool CanEditRole => !_busy && !_readOnly && !IsManagedRole;
     private string _department = "";
+    private string _departmentOriginal = "";
+    private List<OrgDepartmentModel> _orgNodes = [];
+
+    /// <summary>头部徽标与部门选择器统一显示组织架构节点名；匹配不到回退账号中心原文。</summary>
+    private string DeptDisplay
+    {
+        get
+        {
+            var dept = (_department ?? "").Trim();
+            if (dept.Length == 0) return "";
+            var id = OrgDepartmentService.ResolveOrgId(dept, _orgNodes);
+            return id is null
+                ? dept
+                : _orgNodes.FirstOrDefault(x => x.Id == id)?.Name ?? dept;
+        }
+    }
     private string _email = "";
     private string _phone = "";
     private string _signature = "";
@@ -828,6 +858,15 @@
             _displayName = displayName;
             _englishName = info?.EnglishName ?? "";
             _department = info?.Department ?? "";
+            _departmentOriginal = _department;
+            try
+            {
+                _orgNodes = await OrgDepartments.GetAllAsync();
+            }
+            catch
+            {
+                _orgNodes = [];
+            }
             _email = info?.Email ?? "";
             _phone = info?.Phone ?? "";
             _signature = info?.Signature ?? "";
@@ -975,6 +1014,14 @@
             {
                 Notify.Show(msg ?? "保存失败", Severity.Error);
                 return false;
+            }
+
+            // 部门改动同步回本地快照 T_ZYQD_Employee（含 OrgId），人员管理/业务列表才能立刻看到新部门
+            var deptNow = (_department ?? "").Trim();
+            if (!string.Equals(deptNow, (_departmentOriginal ?? "").Trim(), StringComparison.Ordinal))
+            {
+                await Directory.UpsertEmployeeAsync(_empNo, null, deptNow, null, true);
+                _departmentOriginal = deptNow;
             }
 
             var newRole = (_role ?? "").Trim();

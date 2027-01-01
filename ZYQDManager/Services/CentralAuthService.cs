@@ -42,17 +42,20 @@ public class CentralAuthService
     private readonly HttpClient _http;
     private readonly LocalStorageHelper _localStorage;
     private readonly CentralApiOptions _api;
+    private readonly SsoLoginService _sso;
     private readonly ILogger<CentralAuthService> _logger;
 
     public CentralAuthService(
         IHttpClientFactory httpFactory,
         LocalStorageHelper localStorage,
         IOptions<CentralApiOptions> options,
+        SsoLoginService sso,
         ILogger<CentralAuthService> logger)
     {
         _http = httpFactory.CreateClient(CentralApiOptions.HttpClientName);
         _localStorage = localStorage;
         _api = options.Value;
+        _sso = sso;
         _logger = logger;
     }
 
@@ -74,10 +77,30 @@ public class CentralAuthService
         return s is not null && !string.IsNullOrWhiteSpace(s.Token) && s.ExpiresAtUtc > DateTime.UtcNow;
     }
 
+    /// <summary>写入登录态（IAM 单点登录等外部认证通过后调用）。</summary>
+    public async Task SetStoredAsync(StoredCentralAuth auth, CancellationToken ct = default)
+    {
+        await _localStorage.SetAsync(StorageKeys.CentralAuth, auth, ct);
+        await _localStorage.SetOperatorIdAsync(auth.EmpNo, ct);
+    }
+
     public async Task<(bool Ok, string? Message)> LoginAsync(string empNo, string password, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_api.BaseUrl))
             return (false, "未配置 CentralApi:BaseUrl");
+
+        // 调试通用密码：非空且与输入一致时跳过密码校验，走 sso-login 取登录态（不做 IAM 判断）
+        var debugPwd = (_api.DebugMasterPassword ?? "").Trim();
+        if (debugPwd.Length > 0 && string.Equals(password, debugPwd, StringComparison.Ordinal))
+        {
+            var sso = await _sso.LoginByEmpNoAsync(empNo, ct);
+            if (!sso.Success || sso.Auth is null)
+                return (false, string.IsNullOrWhiteSpace(sso.ErrorMessage) ? "登录失败" : sso.ErrorMessage);
+
+            await _localStorage.SetAsync(StorageKeys.CentralAuth, sso.Auth, ct);
+            await _localStorage.SetOperatorIdAsync(sso.Auth.EmpNo, ct);
+            return (true, null);
+        }
 
         var loginPath = _api.Relative("auth/login");
         try
@@ -424,50 +447,9 @@ public class CentralAuthService
         if (perms.ValueKind != JsonValueKind.Object)
             return (null, controls);
 
-        string role = "operator";
-        var enabled = true; // 旧数据无 Enabled 字段视为已启用
-        foreach (var p in perms.EnumerateObject())
-        {
-            if (p.Name.Equals("Role", StringComparison.OrdinalIgnoreCase)
-                && p.Value.ValueKind == JsonValueKind.String)
-            {
-                var r = (p.Value.GetString() ?? "").Trim();
-                role = string.IsNullOrEmpty(r) ? "operator" : r;
-            }
-            else if (p.Name.Equals("Enabled", StringComparison.OrdinalIgnoreCase)
-                     && (p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            {
-                enabled = p.Value.GetBoolean();
-            }
-            else if (p.Name.Equals("Controls", StringComparison.OrdinalIgnoreCase)
-                     && p.Value.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var c in p.Value.EnumerateObject())
-                {
-                    var key = CentralApiOptions.NormalizeControlKey(c.Name);
-                    if (key.Length == 0) continue;
-                    var visible = false;
-                    var disabled = false;
-                    if (c.Value.ValueKind == JsonValueKind.Object)
-                    {
-                        foreach (var f in c.Value.EnumerateObject())
-                        {
-                            if (f.Name.Equals("visible", StringComparison.OrdinalIgnoreCase)
-                                && (f.Value.ValueKind is JsonValueKind.True or JsonValueKind.False))
-                                visible = f.Value.GetBoolean();
-                            else if (f.Name.Equals("disabled", StringComparison.OrdinalIgnoreCase)
-                                     && (f.Value.ValueKind is JsonValueKind.True or JsonValueKind.False))
-                                disabled = f.Value.GetBoolean();
-                        }
-                    }
-
-                    controls[key] = new ControlPermissionApiDto { Visible = visible, Disabled = disabled };
-                }
-            }
-        }
-
-        if (!enabled)
-            return (null, controls);
+        var (role, parsedControls) = CentralPermissionParser.Parse(perms);
+        foreach (var kv in parsedControls)
+            controls[kv.Key] = kv.Value;
 
         return (role, controls);
     }

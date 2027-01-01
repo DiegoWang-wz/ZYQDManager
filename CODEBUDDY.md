@@ -13,6 +13,8 @@
 | 主库 | `Sunlight_Management_BU`（连接串见 `appsettings.json`） |
 | 中央账号/权限 API | `CentralApi:BaseUrl`（JcCommonApi） |
 | 私有依赖 | `ZYQDManager/libs/Sap.Data.Hana.Core.v2.1.dll`（Hana 驱动，不可删） |
+| 调试登录账号 | 工号 `116186` / 密码 `Jc123`（本地调试、浏览器验证时使用） |
+| 调试通用密码 | `TXRpPo7yQBtXfdy9AVpQ6YFuGxWXioeP`（配置在 `appsettings.Development.json` 的 `CentralApi:DebugMasterPassword`；任意已开通遮阳权限的工号 + 该密码可直接登录，跳过 CommonApi 密码校验与 IAM 单点判断；发布配置 `appsettings.json` 未配置，发布后默认不生效） |
 
 ## 运行与调试
 
@@ -94,3 +96,4 @@ MotorDocPager
 - 单据页的 `[Parameter] public string? DocGuid` 判空 + `"new"` 都算新建（`IsNew`）。
 - 角色判定唯一来源是 JcCommonApi（`AppRoleService`），不再维护本地角色成员表；当前登录人直接读 localStorage，不产生网络请求。
 - 单据数据的读一律 `AsNoTracking()`；保存走 `MotorDocService.SaveGgAsync` / `SaveCrAsync` / `MotorLxService.SaveDraftAsync`。
+- **数据库里的时间一律存北京时间（UTC+8），不用 UTC**。无论是业务代码（`DateTime.Now`）还是手工 SQL 写入，都用本地时间：SQL Server 用 `SYSDATETIME()` / `GETDATE()`，不要用 `SYSUTCDATETIME()`；`DbSchema.cs` 新建表/列的默认值同理。只有纯时效判断（验证码/令牌/ticket 过期）才可用 `DateTime.UtcNow`。

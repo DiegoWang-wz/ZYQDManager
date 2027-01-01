@@ -63,10 +63,18 @@ public static class PortalEntries
             list.Add(new PortalEntry
             {
                 Key = "contract-pk",
-                Title = "装箱单",
+                Title = "外销装箱单列表",
                 Href = "/contract-pk",
                 Icon = Icons.Material.Filled.Inventory2,
                 Color = "#2e7d32"
+            });
+            list.Add(new PortalEntry
+            {
+                Key = "contract-nx",
+                Title = "内销合同列表",
+                Href = "/contract-nx",
+                Icon = Icons.Material.Filled.Article,
+                Color = "#3949ab"
             });
             list.Add(new PortalEntry
             {
@@ -115,7 +123,7 @@ public static class PortalEntries
             list.Add(new PortalEntry
             {
                 Key = "client-payment",
-                Title = "客户付款方式",
+                Title = "外销客户付款方式",
                 Href = "/client-payment",
                 Icon = Icons.Material.Filled.Payments,
                 Color = "#5d4037"

@@ -7,7 +7,7 @@
 
 <div class="portal-page">
     <div class="portal-hero">
-        <img src="logo.png" class="portal-logo" alt="logo"/>
+        <img src="@($"logo.png?v={AssetVersion("logo.png")}")" class="portal-logo" alt="logo"/>
         <div class="portal-hero-text">
             <MudText Typo="Typo.h5" Class="portal-title">遮阳管理系统</MudText>
             <MudText Typo="Typo.body2" Class="portal-sub">选择要进入的功能模块</MudText>
@@ -78,13 +78,13 @@
     }
     .portal-title { font-weight: 700; color: #1a237e; letter-spacing: 0.02em; margin: 0; }
     .portal-sub { color: #607d8b; margin: 0; }
-    /* 标题左侧 logo：比 h5 标题（24px）略大一点 */
+    /* 标题左侧 logo：放大到 64px，用上下负外边距抵消，占位仍是 38px，不影响标题区及下方容器高度 */
     .portal-logo {
         flex: 0 0 auto;
-        width: 38px;
-        height: 38px;
+        width: 64px;
+        height: 64px;
         object-fit: contain;
-        margin-right: 4px;
+        margin: -13px 4px -13px 0;
     }
 
     /* 分组：只加一行分类标题，卡片本身沿用原来的样式，仅边框换成分类色 */
@@ -191,18 +191,18 @@
     /// </summary>
     private static readonly (string Title, string Color, string[] Keys)[] GroupDefs =
     [
-        ("一、单据管理", "#e53935",
-            ["contract-pi", "contract-ci", "contract-bg", "contract-pk", "contract-nx-pk", "contract-base", "client-payment"]),
-        ("二、报价管理", "#f9a825",
-            ["quotation", "quotation-base"]),
-        ("三、项目管理", "#1e88e5",
+        ("一、项目管理", "#1e88e5",
             ["project"]),
-        ("四、样品检验数据管理", "#9e9e9e",
-            ["sir"]),
-        ("五、开票管理", "#43a047",
+        ("二、单据管理", "#e53935",
+            ["contract-pi", "contract-ci", "contract-bg", "contract-pk", "contract-nx", "contract-nx-pk", "contract-base", "client-payment"]),
+        ("三、报价管理", "#f9a825",
+            ["quotation", "quotation-base"]),
+        ("四、开票管理", "#43a047",
             ["invoice-kp"]),
+        ("五、检测报告管理", "#9e9e9e",
+            ["sir"]),
         ("六、人员管理", "#546e7a",
-            ["profile", "personnel"])
+            ["profile", "personnel", "organization"])
     ];
 
     private bool _ready;
@@ -232,4 +232,19 @@
     }
 
     private void Go(string href) => NavManager.NavigateTo(href);
+
+    /// <summary>静态图片版本号（取文件写入时间），替换 logo.png 后普通刷新即可生效。</summary>
+    private string AssetVersion(string fileName)
+    {
+        try
+        {
+            var root = Env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
+            var path = Path.Combine(root, fileName);
+            return File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks.ToString() : "1";
+        }
+        catch
+        {
+            return "1";
+        }
+    }
 }

@@ -34,7 +34,8 @@ else if (IsNew)
                               VersionNo="@VersionQuery"/>
                 break;
             default:
-                <MotorLxSheet DocGuid="new" Embedded="true" VersionQuery="@VersionQuery"/>
+                <MotorLxSheet DocGuid="new" Embedded="true" VersionQuery="@VersionQuery"
+                              CopyFrom="@CopyFromQuery"/>
                 break;
         }
     </div>
@@ -106,6 +107,7 @@ else
     [SupplyParameterFromQuery(Name = "projectGuid")] public string? ProjectGuidQuery { get; set; }
     [SupplyParameterFromQuery(Name = "fromLx")] public string? FromLx { get; set; }
     [SupplyParameterFromQuery(Name = "fromGg")] public string? FromGg { get; set; }
+    [SupplyParameterFromQuery(Name = "copyFrom")] public string? CopyFromQuery { get; set; }
 
     /// <summary>
     /// 修改立项单生成新版本后，希望接着提交：URL 带 ?submit=1，

@@ -2,6 +2,7 @@
        type="text"
        value="@Value"
        size="@FitSize"
+       title="@Value"
        disabled="@Disabled"
        readonly="@ReadOnly"
        placeholder="@Placeholder"
@@ -52,11 +53,26 @@
     {
         get
         {
-            var n = (Value ?? "").Length + 2;
-            if (!string.IsNullOrEmpty(Placeholder) && Placeholder.Length + 2 > n)
-                n = Placeholder.Length + 2;
+            // size 按平均字符宽度计算，中文等全角字符比半角宽一倍，需按显示宽度放大，
+            // 否则「打印贴纸(贴产品)」这类中英混排会被输入框裁掉。
+            var n = VisualLength(Value) + 2;
+            var p = VisualLength(Placeholder) + 2;
+            if (!string.IsNullOrEmpty(Placeholder) && p > n)
+                n = p;
             return Math.Clamp(n, MinChars, 120);
         }
+    }
+
+    private static int VisualLength(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        var n = 0;
+        foreach (var ch in text)
+        {
+            // 全角/中日韩字符按 2 个半角宽度计
+            n += ch >= 0x2E80 ? 2 : 1;
+        }
+        return n;
     }
 
     private async Task OnInput(ChangeEventArgs e)
